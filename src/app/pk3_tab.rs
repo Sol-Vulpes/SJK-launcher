@@ -947,7 +947,7 @@ impl App {
 }
 
 /// A small coloured word beside a name.
-fn chip(ui: &mut egui::Ui, text: &str, colour: Color32) -> egui::Response {
+pub(super) fn chip(ui: &mut egui::Ui, text: &str, colour: Color32) -> egui::Response {
     let galley = ui.painter().layout_no_wrap(text.to_owned(), egui::FontId::proportional(11.5), colour);
     let size = galley.size() + Vec2::new(12.0, 4.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());

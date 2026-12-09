@@ -22,6 +22,7 @@ mod pk3s;
 mod pk3scan;
 mod scans;
 mod self_update;
+mod servers;
 mod system;
 mod theme;
 mod tools;

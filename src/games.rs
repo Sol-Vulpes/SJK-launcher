@@ -98,7 +98,8 @@ impl Game {
     }
 
     /// Start `program` from `folder` for `game_data`: a release from `GameData`, or a
-    /// developer's own build from its source folder (`dev.rs`).
+    /// developer's own build from its source folder (`dev.rs`). `args` go to the game
+    /// (`--connect HOST:PORT` from the Servers tab).
     pub fn start(
         self,
         program: &Path,
@@ -106,14 +107,19 @@ impl Game {
         game_data: &Path,
         graphics: crate::config::Graphics,
         log: Option<&std::fs::File>,
+        args: &[String],
     ) -> std::io::Result<Child> {
         let mut command = if program.extension().is_some_and(|ext| ext == "app") {
             let mut open = Command::new("open");
             open.arg("-W").arg(program);
+            if !args.is_empty() {
+                open.arg("--args");
+            }
             open
         } else {
             Command::new(program)
         };
+        command.args(args);
         command.current_dir(folder);
         if self == Self::Sjk {
             // SJK finds the game through these when started without arguments.
