@@ -3535,6 +3535,8 @@ dependencies = [
  "sha2 0.10.9",
  "sjk-identity",
  "sjk-jof-content",
+ "sjk-network",
+ "sjk-protocol",
  "tar",
  "tray-icon",
  "ureq",
@@ -3560,6 +3562,20 @@ dependencies = [
  "sjk-model",
  "zip 8.6.0",
 ]
+
+[[package]]
+name = "sjk-network"
+version = "0.1.0"
+source = "git+https://github.com/Sol-Vulpes/SJK?rev=093af1dc8ffd0115bb0dc3c80618c731cf1e3b1d#093af1dc8ffd0115bb0dc3c80618c731cf1e3b1d"
+dependencies = [
+ "md-5",
+ "sjk-protocol",
+]
+
+[[package]]
+name = "sjk-protocol"
+version = "0.1.0"
+source = "git+https://github.com/Sol-Vulpes/SJK?rev=093af1dc8ffd0115bb0dc3c80618c731cf1e3b1d#093af1dc8ffd0115bb0dc3c80618c731cf1e3b1d"
 
 [[package]]
 name = "slab"
@@ -3774,7 +3790,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",

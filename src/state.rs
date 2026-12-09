@@ -255,7 +255,22 @@ impl Core {
             return Err(format!("{} is installing", game.name()));
         }
         let program = game.executable_in(&game_data).ok_or("no build for this computer")?;
-        self.run(game, &program, &game_data, game_data.clone(), false)
+        self.run(game, &program, &game_data, game_data.clone(), false, &[])
+    }
+
+    /// Start Sun JK straight onto `server` (the Servers tab's Join); refused while a
+    /// game started from here runs, since there is no way to hand a running SJK a server.
+    pub fn join(&self, server: std::net::SocketAddr) -> Result<(), String> {
+        let game = Game::Sjk;
+        let game_data = self.game_data().ok_or("choose the GameData folder first")?;
+        if GAMES.iter().any(|&game| self.running(game)) {
+            return Err("A game is running: leave it first".to_owned());
+        }
+        if self.slot(game).install.running() {
+            return Err(format!("{} is installing", game.name()));
+        }
+        let program = game.executable_in(&game_data).filter(|program| program.exists()).ok_or("install Sun JK first")?;
+        self.run(game, &program, &game_data, game_data.clone(), false, &["--connect".to_owned(), server.to_string()])
     }
 
     /// Developer mode: build the picked branch of SJK's source, then start it.
@@ -277,7 +292,7 @@ impl Core {
             branch,
             move || ctx.request_repaint(),
             move |built| {
-                core.run(game, &built.client, &built.folder, game_data, true)?;
+                core.run(game, &built.client, &built.folder, game_data, true, &[])?;
                 Ok(format!("Running the build of {}", built.label))
             },
         );
@@ -286,11 +301,11 @@ impl Core {
 
     /// Start `program` from `folder` and watch it; `dev` builds send no crash
     /// report of the launcher's (SJK's own reports still go, with the right build).
-    fn run(&self, game: Game, program: &std::path::Path, folder: &std::path::Path, game_data: PathBuf, dev: bool) -> Result<(), String> {
+    fn run(&self, game: Game, program: &std::path::Path, folder: &std::path::Path, game_data: PathBuf, dev: bool, args: &[String]) -> Result<(), String> {
         let log = crate::game_log::create(game);
         let graphics = self.config().graphics;
         let mut child = game
-            .start(program, folder, &game_data, graphics, log.as_ref().map(|(file, _)| file))
+            .start(program, folder, &game_data, graphics, log.as_ref().map(|(file, _)| file), args)
             .map_err(|error| start_error(game, &error))?;
         let slot = self.slot(game);
         slot.running.store(true, Ordering::Release);

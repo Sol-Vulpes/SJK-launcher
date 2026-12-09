@@ -6,6 +6,7 @@ mod crash_window;
 mod doctor_tab;
 mod tools_tab;
 mod pk3_tab;
+mod servers_tab;
 
 use crate::content::{COLLECTIONS, Collection};
 use crate::games::{GAMES, Game};
@@ -35,6 +36,7 @@ enum Tab {
     Game(Game),
     Content(Collection),
     Pk3s,
+    Servers,
     Settings,
     Doctor,
     Tools,
@@ -75,6 +77,8 @@ pub struct App {
     branches: crate::dev::Branches,
     branches_read: bool,
     doctor: doctor_tab::DoctorTab,
+    servers: crate::servers::Servers,
+    servers_tab: servers_tab::ServersTab,
 }
 
 impl App {
@@ -121,6 +125,8 @@ impl App {
             branches: Default::default(),
             branches_read: false,
             doctor: Default::default(),
+            servers: crate::servers::Servers::new(cc.egui_ctx.clone()),
+            servers_tab: Default::default(),
             core,
         };
         for collection in COLLECTIONS {
@@ -258,6 +264,7 @@ impl eframe::App for App {
         }
         self.inspect_panel(ctx);
         self.pk3_panel(ctx);
+        self.servers_panel(ctx);
         let margin = if on_game { 64.0 * s } else { 48.0 * s };
         egui::CentralPanel::default()
             .frame(clear.inner_margin(egui::Margin { left: margin as i8, right: margin as i8, top: 8, bottom: 16 }))
@@ -265,6 +272,7 @@ impl eframe::App for App {
                 Tab::Game(game) => self.game_page(ui, game, s),
                 Tab::Content(collection) => self.content_tab(ui, collection),
                 Tab::Pk3s => self.pk3_page(ui),
+                Tab::Servers => self.servers_page(ui),
                 Tab::Settings => {
                     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.settings(ui));
                 }
@@ -338,7 +346,7 @@ fn window_edges(ctx: &egui::Context) {
 }
 
 /// Debug builds only: `SJK_LAUNCHER_SHOT=<file.bmp>` saves the window after a few
-/// seconds, `SJK_LAUNCHER_TAB=jof|content|sith|settings` picks the tab first.
+/// seconds, `SJK_LAUNCHER_TAB=jof|content|sith|pk3s|servers|settings` picks the tab first.
 #[cfg(debug_assertions)]
 fn debug_shot(ctx: &egui::Context, tab: &mut Tab) {
     let Ok(path) = std::env::var("SJK_LAUNCHER_SHOT") else { return };
@@ -350,6 +358,7 @@ fn debug_shot(ctx: &egui::Context, tab: &mut Tab) {
             Ok("content") => Tab::Content(Collection::Jof),
             Ok("sith") => Tab::Content(Collection::Sith),
             Ok("pk3s") => Tab::Pk3s,
+            Ok("servers") => Tab::Servers,
             Ok("settings") => Tab::Settings,
             Ok("doctor") => Tab::Doctor,
             Ok("tools") => Tab::Tools,
@@ -414,6 +423,9 @@ impl App {
             }
             if theme::tab(ui, "PK3s", 22.0 * s, self.tab == Tab::Pk3s).clicked() {
                 self.tab = Tab::Pk3s;
+            }
+            if theme::tab(ui, "Servers", 22.0 * s, self.tab == Tab::Servers).clicked() {
+                self.tab = Tab::Servers;
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;

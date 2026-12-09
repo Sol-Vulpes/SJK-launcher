@@ -37,6 +37,21 @@ A small launcher for Jedi Academy that installs, updates and starts
   shows) and removed: the PK3 is written again without them, the original kept in the
   launcher's `pk3-backups` folder (Tools tab) and put back with one click. The games' own files (Jedi Academy's `assets0-3`,
   SJK's and EternalJK's folders) are listed but stay.
+- **Servers:** Jedi Academy's servers, from the same masters as SJK's browser
+  (`master.jkhub.org`, `master.ouned.de`) and asked with SJK's own `sjk-network` crate:
+  name, map, game type, mod, human players/slots (bots as `+n`) and ping, the most
+  human players first. Empty servers are hidden unless *Empty servers* is ticked;
+  *Servers with SJK players* and *Favourites* narrow the list, and the search finds a
+  name, map, mod or address. The star shares SJK's favourites
+  (`GameData/SJK/favorites.json`, read and written as SJK's browser does). Click a
+  server for its players (`getstatus`): SJK players carry their tick, emoji and
+  picture, from the SJK hub's public `GET /v1/presence?server=` (the hub of SJK's
+  `cl_hubUrl`). **Join** starts Sun JK with `--connect HOST:PORT`; it is greyed out
+  while a game started from the launcher runs. The list asks by hand (*Refresh*, at
+  most every 5 s) and by itself every minute, only while the tab is open and the
+  window shows: never from the tray, never while a game started from here runs. The
+  hub is asked only for servers with human players, at most 90 times a minute (it
+  allows 120 per address).
 - **Tray and autostart:** closing the window keeps the launcher in the tray, and
   *Start with my computer* runs it hidden at login (`--minimized`). It checks GitHub
   every few hours and can install new versions by itself while the game is closed.
