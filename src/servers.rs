@@ -3,7 +3,8 @@
 //! `GET /v1/presence?server=`, and SJK's favourites (`GameData/SJK/favorites.json`).
 //!
 //! It asks only while the tab is open and the window shows (never from the tray) and no
-//! game started from here runs: by hand, and every [`EVERY`] on its own. The hub allows
+//! game started from here runs: by hand, and every [`EVERY`] on its own. While only the
+//! favourites beside the game pages show, it asks those servers alone, as often. The hub allows
 //! 120 presence reads a minute per address; the launcher keeps to [`PRESENCE_PER_MINUTE`]
 //! and asks only for servers that have human players.
 
@@ -204,7 +205,10 @@ pub struct View {
     /// SJK players on each server, from the hub; absent while not asked.
     pub sjk: HashMap<SocketAddr, Vec<Presence>>,
     pub refreshing: bool,
+    /// The last time the whole list was asked.
     pub refreshed: Option<Instant>,
+    /// The last time only the favourites were asked (the side list).
+    pub favourites_at: Option<Instant>,
     /// Why the last refresh failed, or why SJK players are not shown.
     pub error: Option<String>,
     pub hub_note: Option<String>,
@@ -222,6 +226,8 @@ struct Shared {
     view: Mutex<View>,
     /// When the window last drew the tab with asking allowed.
     seen: Mutex<Option<Instant>>,
+    /// When the window last drew the favourites beside a game page, asking allowed.
+    beside_seen: Mutex<Option<Instant>>,
     refresh: AtomicBool,
     /// SJK's settings folder, for the hub's address and the favourites.
     folder: Mutex<Option<PathBuf>>,
@@ -234,6 +240,14 @@ struct Shared {
 impl Shared {
     fn wanted(&self) -> bool {
         lock(&self.seen).is_some_and(|seen| seen.elapsed() < SEEN_FOR)
+    }
+
+    fn beside_wanted(&self) -> bool {
+        lock(&self.beside_seen).is_some_and(|seen| seen.elapsed() < SEEN_FOR)
+    }
+
+    fn favourites(&self) -> BTreeSet<SocketAddr> {
+        lock(&self.folder).as_ref().map(|folder| read_favourites(&folder.join("favorites.json"))).unwrap_or_default()
     }
 
     fn hub(&self) -> Result<HttpHub, String> {
@@ -268,6 +282,7 @@ impl Servers {
             shared: Arc::new(Shared {
                 view: Default::default(),
                 seen: Default::default(),
+                beside_seen: Default::default(),
                 refresh: AtomicBool::new(true),
                 folder: Default::default(),
                 allowance: Mutex::new(Allowance::new(PRESENCE_PER_MINUTE)),
@@ -287,6 +302,17 @@ impl Servers {
     pub fn shown(&self, allowed: bool, folder: Option<PathBuf>) {
         *lock(&self.shared.folder) = folder;
         *lock(&self.shared.seen) = allowed.then(Instant::now);
+        self.start(allowed);
+    }
+
+    /// Called each frame the favourites show beside a game page: only they are asked.
+    pub fn beside(&self, allowed: bool, folder: Option<PathBuf>) {
+        *lock(&self.shared.folder) = folder;
+        *lock(&self.shared.beside_seen) = allowed.then(Instant::now);
+        self.start(allowed);
+    }
+
+    fn start(&self, allowed: bool) {
         if allowed && !self.started.swap(true, Ordering::Relaxed) {
             let shared = Arc::clone(&self.shared);
             let _ = std::thread::Builder::new().name("servers".into()).spawn(move || run(&shared));
@@ -316,6 +342,15 @@ fn run(shared: &Shared) {
     loop {
         std::thread::sleep(Duration::from_millis(250));
         if !shared.wanted() {
+            if shared.beside_wanted() {
+                // The whole list's answer is fresh enough for the favourites too.
+                let view = lock(&shared.view);
+                let last = view.refreshed.into_iter().chain(view.favourites_at).max();
+                drop(view);
+                if last.is_none_or(|at| at.elapsed() >= EVERY) {
+                    refresh_favourites(shared);
+                }
+            }
             continue;
         }
         let last = lock(&shared.view).refreshed;
@@ -338,7 +373,7 @@ fn run(shared: &Shared) {
 fn refresh(shared: &Shared) {
     lock(&shared.view).refreshing = true;
     shared.ctx.request_repaint();
-    let favourites = lock(&shared.folder).as_ref().map(|folder| read_favourites(&folder.join("favorites.json"))).unwrap_or_default();
+    let favourites = shared.favourites();
     let answers: Vec<_> = std::thread::scope(|scope| {
         let asking: Vec<_> = MASTERS.iter().map(|master| scope.spawn(move || query_master(*master, MASTER_TIMEOUT))).collect();
         asking.into_iter().map(|asked| asked.join().ok().and_then(Result::ok)).collect()
@@ -414,6 +449,41 @@ fn refresh(shared: &Shared) {
     }
     lock(&shared.view).refreshing = false;
     shared.ctx.request_repaint();
+}
+
+/// Ask SJK's favourites alone, for the list beside the game pages: what they answer
+/// replaces their line in the list, one that does not answer leaves it; then their
+/// SJK players.
+fn refresh_favourites(shared: &Shared) {
+    let favourites: Vec<SocketAddr> = shared.favourites().into_iter().collect();
+    let mut answered = Vec::new();
+    if !favourites.is_empty() {
+        let _ = query_server_infos(&favourites, INFO_TIMEOUT, |address, info, round_trip| {
+            answered.push(Server::from_info(address, &info, round_trip));
+        });
+    }
+    {
+        let mut view = lock(&shared.view);
+        view.servers.retain(|server| !favourites.contains(&server.address));
+        view.servers.extend(answered.iter().cloned());
+        view.sjk.retain(|address, _| !favourites.contains(address) || answered.iter().any(|server| server.address == *address && server.humans > 0));
+        view.favourites_at = Some(Instant::now());
+    }
+    shared.ctx.request_repaint();
+    let Ok(mut hub) = shared.hub() else { return };
+    for server in answered.iter().filter(|server| server.humans > 0) {
+        if !shared.beside_wanted() {
+            break;
+        }
+        match shared.presence(&mut hub, server.address) {
+            Some(Ok(players)) => {
+                lock(&shared.view).sjk.insert(server.address, players);
+                shared.ctx.request_repaint();
+            }
+            Some(Err(_)) => {}
+            None => break,
+        }
+    }
 }
 
 /// The open server's players, its SJK players and their pictures; dropped when

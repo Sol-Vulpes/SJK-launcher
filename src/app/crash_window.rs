@@ -42,7 +42,7 @@ impl App {
                 } else {
                     ui.label(RichText::new("Its last lines:").strong());
                     egui::ScrollArea::vertical().max_height(260.0).stick_to_bottom(true).show(ui, |ui| {
-                        ui.add(egui::Label::new(RichText::new(&exit.tail).monospace().size(12.5)).wrap());
+                        ui.add(egui::Label::new(RichText::new(&exit.tail).monospace().size(12.5)).wrap().selectable(true));
                     });
                 }
                 ui.add_space(6.0);

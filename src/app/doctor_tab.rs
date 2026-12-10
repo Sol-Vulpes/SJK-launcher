@@ -62,104 +62,95 @@ impl App {
         }
         let checks = self.doctor.checks.get_or_insert_with(|| doctor::checks(game_data.as_deref(), graphics)).clone();
 
-        ui.add_space(8.0);
+        ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.heading("Doctor");
+            theme::page_title(ui, "Doctor");
+            ui.label(RichText::new("What usually stops Sun JK from starting, checked on this PC, and what the launcher can fix.").color(DIM));
+        });
+        ui.add_space(8.0);
+        let mut fix = None;
+        theme::section(ui, "Checks", |ui| {
+            for check in &checks {
+                let (mark, colour) = match check.level {
+                    Level::Good => ("✔", GOLD),
+                    Level::Warn => ("!", WARN),
+                    Level::Bad => ("✖", BAD),
+                };
+                ui.horizontal_top(|ui| {
+                    ui.label(RichText::new(mark).color(colour).strong().size(17.0));
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.label(RichText::new(&check.title).color(colour).strong());
+                        ui.add(egui::Label::new(RichText::new(&check.detail).color(DIM)).wrap());
+                        if let Some(action) = &check.fix
+                            && ui.add_enabled(!self.doctor.fixing, egui::Button::new(action.label())).clicked()
+                        {
+                            fix = Some(action.clone());
+                        }
+                    });
+                });
+                ui.add_space(4.0);
+            }
             if ui.button("Check again").clicked() {
                 self.doctor.checks = None;
             }
         });
-        ui.label(RichText::new("What usually stops Sun JK from starting, checked on this PC, and what the launcher can fix.").color(DIM));
-        ui.add_space(8.0);
-        let mut fix = None;
-        for check in &checks {
-            let (mark, colour) = match check.level {
-                Level::Good => ("✔", GOLD),
-                Level::Warn => ("!", WARN),
-                Level::Bad => ("✖", BAD),
-            };
-            ui.horizontal_top(|ui| {
-                ui.label(RichText::new(mark).color(colour).strong().size(17.0));
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(&check.title).color(colour).strong());
-                    ui.add(egui::Label::new(RichText::new(&check.detail).color(DIM)).wrap());
-                    if let Some(action) = &check.fix
-                        && ui.add_enabled(!self.doctor.fixing, egui::Button::new(action.label())).clicked()
-                    {
-                        fix = Some(action.clone());
-                    }
-                });
-            });
-            ui.add_space(6.0);
-        }
         if let Some(fix) = fix {
             self.apply(fix);
         }
 
-        ui.add_space(4.0);
-        theme::rule(ui);
-        ui.add_space(8.0);
-        ui.heading("Graphics");
-        ui.label(
-            RichText::new("Sun JK draws with Vulkan where it can. If it stays white or black when it starts, or crashes on graphics errors, try DirectX 12. It applies at the next start.")
-                .color(DIM),
-        );
         let mut picked = graphics;
-        ui.horizontal(|ui| {
-            for option in Graphics::ALL {
-                ui.radio_value(&mut picked, option, option.label());
-            }
+        theme::section(ui, "Graphics", |ui| {
+            theme::hint(ui, "Sun JK draws with Vulkan where it can. If it stays white or black when it starts, or crashes on graphics errors, try DirectX 12. It applies at the next start.");
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 18.0;
+                for option in Graphics::ALL {
+                    ui.radio_value(&mut picked, option, option.label());
+                }
+            });
         });
         if picked != graphics {
             self.core.edit(|config| config.graphics = picked);
             self.doctor.checks = None;
         }
 
-        ui.add_space(8.0);
-        theme::rule(ui);
-        ui.add_space(8.0);
-        ui.heading("SJK's settings");
-        ui.label(RichText::new("Start Sun JK with its default settings. Yours are kept aside as a copy, nothing is deleted; your identity and collection stay.").color(DIM));
         let running = self.core.running(Game::Sjk);
-        ui.horizontal(|ui| match (&game_data, self.doctor.confirm_reset) {
-            (Some(game_data), true) => {
-                ui.label(RichText::new("Put SJK's settings aside?").color(WARN));
-                if ui.add_enabled(!running, egui::Button::new("Yes, reset them")).clicked() {
-                    match doctor::reset_settings(game_data) {
-                        Ok(kept) => self.say(format!("SJK's settings are reset; yours are kept as SJK\\{kept}"), false),
-                        Err(error) => self.say(error, true),
+        theme::section(ui, "SJK's settings", |ui| {
+            theme::hint(ui, "Start Sun JK with its default settings. Yours are kept aside as a copy, nothing is deleted; your identity and collection stay.");
+            ui.horizontal(|ui| match (&game_data, self.doctor.confirm_reset) {
+                (Some(game_data), true) => {
+                    ui.label(RichText::new("Put SJK's settings aside?").color(WARN));
+                    if ui.add_enabled(!running, egui::Button::new("Yes, reset them")).clicked() {
+                        match doctor::reset_settings(game_data) {
+                            Ok(kept) => self.say(format!("SJK's settings are reset; yours are kept as SJK\\{kept}"), false),
+                            Err(error) => self.say(error, true),
+                        }
+                        self.doctor.confirm_reset = false;
+                        self.doctor.checks = None;
                     }
-                    self.doctor.confirm_reset = false;
-                    self.doctor.checks = None;
+                    if ui.button("Cancel").clicked() {
+                        self.doctor.confirm_reset = false;
+                    }
                 }
-                if ui.button("Cancel").clicked() {
-                    self.doctor.confirm_reset = false;
+                (Some(_), false) => {
+                    if ui.add_enabled(!running, egui::Button::new("Reset SJK's settings")).on_disabled_hover_text("Close Sun JK first").clicked() {
+                        self.doctor.confirm_reset = true;
+                    }
                 }
-            }
-            (Some(_), false) => {
-                if ui.add_enabled(!running, egui::Button::new("Reset SJK's settings")).on_disabled_hover_text("Close Sun JK first").clicked() {
-                    self.doctor.confirm_reset = true;
+                (None, _) => {
+                    ui.label(RichText::new("Choose the game folder first.").color(DIM));
                 }
-            }
-            (None, _) => {
-                ui.label(RichText::new("Choose the game folder first.").color(DIM));
-            }
+            });
         });
 
-        ui.add_space(8.0);
-        theme::rule(ui);
-        ui.add_space(8.0);
-        self.send_block(ui, game_data.as_deref(), &checks, graphics);
-        ui.add_space(16.0);
+        theme::section(ui, "Send my logs to SJK's team", |ui| self.send_block(ui, game_data.as_deref(), &checks, graphics));
+        ui.add_space(4.0);
     }
 
     fn send_block(&mut self, ui: &mut egui::Ui, game_data: Option<&std::path::Path>, checks: &[Check], graphics: Graphics) {
-        ui.heading("Send my logs to SJK's team");
-        ui.label(
-            RichText::new(
-                "For a game that won't start or freezes, which sends no crash report by itself. What goes: the launcher's and SJK's logs (chat left out, your Windows user name replaced), your system, graphics card and build, and the checks above, signed with your SJK identity. Nothing else.",
-            )
-            .color(DIM),
+        theme::hint(
+            ui,
+            "For a game that won't start or freezes, which sends no crash report by itself. What goes: the launcher's and SJK's logs (chat left out, your Windows user name replaced), your system, graphics card and build, and the checks above, signed with your SJK identity. Nothing else.",
         );
         let Some(game_data) = game_data else {
             ui.label(RichText::new("Choose the game folder first.").color(DIM));
@@ -169,7 +160,8 @@ impl App {
             egui::TextEdit::singleline(&mut self.doctor.note)
                 .hint_text("What happens? (optional, e.g. \"white screen after the menu\")")
                 .char_limit(sjk_identity::logs::OWN_NOTE_MAX)
-                .desired_width(560.0),
+                .desired_width(560.0)
+                .margin(egui::Vec2::new(10.0, 8.0)),
         );
         let build = self.core.config().installed.get(&Game::Sjk).map(|tag| Game::Sjk.version_of(tag)).unwrap_or_default();
         let wait = doctor::wait_left(self.core.config().logs_sent);
@@ -207,7 +199,7 @@ impl App {
             ui.add_space(4.0);
             ui.label(RichText::new(format!("{} KB", package.upload.logs.len().div_ceil(1024))).color(DIM));
             egui::ScrollArea::vertical().id_salt("doctor-preview").max_height(320.0).show(ui, |ui| {
-                ui.add(egui::Label::new(RichText::new(&package.upload.logs).monospace().size(12.0)).wrap());
+                ui.add(egui::Label::new(RichText::new(&package.upload.logs).monospace().size(12.0)).wrap().selectable(true));
             });
         }
     }

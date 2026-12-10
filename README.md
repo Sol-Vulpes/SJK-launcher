@@ -25,7 +25,14 @@ A small launcher for Jedi Academy that installs, updates and starts
   reads the chat only while the window is open, and pauses while a game started from
   the launcher runs, since the game reads it then. Messages go out as
   `SJKLauncher/<version>`, which the hub marks `launcher` so SJK shows the launcher's
-  icon beside them.
+  icon beside them. Lines from one player a few minutes apart share one name row
+  (name, tick, Staff, age); links open with a click; a right click copies the
+  message, the link or the name; lines that name you are lit. Enter sends and the
+  field keeps the cursor. The list stays on the newest line unless you scroll up,
+  then *n new messages* brings you back down. Messages that came while the window
+  was behind count on the header's *Chat* and in the window's title. It wears the
+  launcher's look: SJK's chat gold in the SJK Launcher, the JoF look's light text in
+  the JoF one.
 - **PK3s:** every PK3 in `GameData` (each mod folder, SJK's folder and its JoF
   content), searched by name and by the files inside them: type `kyle` and see every
   PK3 with a file matching it. Each shows what it holds (maps, player models, sabers,
@@ -52,6 +59,15 @@ A small launcher for Jedi Academy that installs, updates and starts
   window shows: never from the tray, never while a game started from here runs. The
   hub is asked only for servers with human players, at most 90 times a minute (it
   allows 120 per address).
+- **Favourites beside the game pages** (Settings > Layout, on by default): the
+  starred servers in a column at the right of Sun JK's and JoF EternalJK's pages,
+  the busiest first, each with its map, players, SJK players and ping, and **Join**;
+  a click elsewhere on one opens it in Servers. It shows once a server is starred.
+  While only it shows, only the favourites are asked (every minute, never from the
+  tray or while a game started from here runs), and their SJK players.
+- **Layout** (Settings): the page the window opens on (either game, Servers, or the
+  page it was left on), the favourites column, and opening SJK chat with the
+  launcher.
 - **Tray and autostart:** closing the window keeps the launcher in the tray, and
   *Start with my computer* runs it hidden at login (`--minimized`). It checks GitHub
   every few hours and can install new versions by itself while the game is closed.
@@ -120,6 +136,12 @@ A small launcher for Jedi Academy that installs, updates and starts
   `logs/sjk-build.log`. A developer's build that goes down gets the crash window but
   no launcher crash report (SJK sends its own, with the right build). Needs git and
   Rust on `PATH`.
+
+Words in the window are not picked up by a drag (a drag on the header moves the
+window); a crash's last lines and the logs Doctor would send still select.
+Debug builds take screenshots with `SJK_LAUNCHER_SHOT=<file.bmp>` (and
+`SJK_LAUNCHER_TAB`, `SJK_LAUNCHER_WAIT`): such a run draws off the screen beside a
+running launcher, with no tray icon, and saves and installs nothing.
 
 `GameData` is found in Steam's libraries, or picked with **Change…**. Settings live in
 the platform config folder (`%APPDATA%\SJK\Launcher\config\launcher.json` on Windows).

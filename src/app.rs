@@ -2,12 +2,15 @@
 //! and latest changes, and a dock with the content sources and the one gold
 //! action; then the content collections and the settings.
 
+mod chat_window;
 mod crash_window;
 mod doctor_tab;
+mod favourites_panel;
 mod tools_tab;
 mod pk3_tab;
 mod servers_tab;
 
+use crate::config::StartPage;
 use crate::content::{COLLECTIONS, Collection};
 use crate::games::{GAMES, Game};
 use crate::github::Release;
@@ -16,8 +19,7 @@ use crate::pk3scan::{Level, Location, Report};
 use crate::scans::{ScanState, Scanner};
 use crate::state::{Core, Standing};
 use crate::system::{self, Tray, TrayAction};
-use crate::chat::Status as ChatStatus;
-use crate::theme::{self, EMBER, GOLD, GOLD_BRIGHT, HOLO, MUTED, SPACE, WARN, WindowButton, display, strong};
+use crate::theme::{self, EMBER, GOLD, GOLD_BRIGHT, HOLO, MUTED, WARN, WindowButton, display, strong};
 use eframe::egui::{self, Color32, Rect, RichText, Sense, Vec2};
 use sjk_jof_content::job::{Job, Phase as ContentPhase, Settings};
 use sjk_jof_content::{Asset, AssetState, Group, Plan, Selection, human_size};
@@ -66,11 +68,8 @@ pub struct App {
     pending: Option<Pending>,
     tooltip: String,
     chat: crate::chat::Chat,
-    /// The SJK chat window is open.
-    chat_open: bool,
-    chat_draft: String,
-    /// Why the draft could not go, said under the field.
-    chat_error: Option<String>,
+    /// SJK chat's window: open or not, the draft, what was seen.
+    chat_ui: chat_window::ChatUi,
     icon: Arc<egui::IconData>,
     pk3: pk3_tab::Pk3Tab,
     /// Developer mode's branch list, read when Sun JK's page first shows it.
@@ -94,15 +93,25 @@ impl App {
             }
         }
         core.hidden.store(minimized, Ordering::Relaxed);
-        let tray = make_tray(&core);
+        let tray = if crate::config::shooting() { None } else { make_tray(&core) };
         {
             let core = core.clone();
             crate::instance::on_show(move || core.show());
         }
         let selections = COLLECTIONS.map(|collection| collection.selection(&core.config()));
+        let (start, chat_at_start) = {
+            let config = core.config();
+            let page = if config.start_page == StartPage::Last { config.last_page } else { config.start_page };
+            (page, config.chat_at_start && !minimized)
+        };
         let mut app = Self {
             tray,
-            tab: Tab::Game(GAMES[0]),
+            tab: match start {
+                StartPage::Jof => Tab::Game(Game::Jof),
+                StartPage::Servers => Tab::Servers,
+                StartPage::Sjk => Tab::Game(Game::Sjk),
+                StartPage::Last => Tab::Game(GAMES[0]),
+            },
             emblem: theme::emblem(&cc.egui_ctx),
             picked: [None, None],
             play_after: [false, false],
@@ -117,9 +126,7 @@ impl App {
             pending: None,
             tooltip: String::new(),
             chat: crate::chat::Chat::new(cc.egui_ctx.clone()),
-            chat_open: false,
-            chat_draft: String::new(),
-            chat_error: None,
+            chat_ui: chat_window::ChatUi::new(chat_at_start),
             icon: Arc::new(egui::IconData { rgba: system::icon_rgba(64), width: 64, height: 64 }),
             pk3: Default::default(),
             branches: Default::default(),
@@ -133,6 +140,20 @@ impl App {
             app.refresh_content(collection);
         }
         app
+    }
+
+    /// With *The page I left it on*, keep the game or Servers page shown.
+    fn remember_page(&self) {
+        let page = match self.tab {
+            Tab::Game(game) => StartPage::game(game),
+            Tab::Servers => StartPage::Servers,
+            _ => return,
+        };
+        let config = self.core.config();
+        if config.start_page == StartPage::Last && config.last_page != page {
+            drop(config);
+            self.core.edit(|config| config.last_page = page);
+        }
     }
 
     fn say(&mut self, text: impl Into<String>, bad: bool) {
@@ -243,13 +264,15 @@ impl eframe::App for App {
 
         let on_game = matches!(self.tab, Tab::Game(_));
         let screen = ctx.screen_rect();
+        let s = scale(ctx);
+        let beside = self.favourites_beside();
         theme::backdrop(
             &ctx.layer_painter(egui::LayerId::background()),
             screen,
             on_game,
             if on_game { self.emblem.as_ref() } else { None },
+            if beside.is_some() { favourites_panel::WIDTH * s } else { 0.0 },
         );
-        let s = scale(ctx);
         let clear = egui::Frame::NONE;
 
         egui::TopBottomPanel::top("header")
@@ -261,6 +284,9 @@ impl eframe::App for App {
                 .frame(clear.inner_margin(egui::Margin { left: (64.0 * s) as i8, right: (64.0 * s) as i8, top: 12, bottom: (40.0 * s) as i8 }))
                 .show_separator_line(false)
                 .show(ctx, |ui| self.dock(ui, game, s));
+        }
+        if let Some(favourites) = &beside {
+            self.favourites_panel(ctx, favourites, s);
         }
         self.inspect_panel(ctx);
         self.pk3_panel(ctx);
@@ -289,6 +315,7 @@ impl eframe::App for App {
         self.freeze_window(ctx);
         window_edges(ctx);
         self.chat_window(ctx);
+        self.remember_page();
 
         let busy = GAMES.iter().any(|&game| self.core.slot(game).install.running()) || self.content.iter().any(Job::busy) || self.pending.is_some() || self.pk3.busy() || self.core.build.running();
         ctx.request_repaint_after(std::time::Duration::from_millis(if busy { 100 } else { 1000 }));
@@ -462,7 +489,11 @@ impl App {
                 {
                     self.tab = Tab::Tools;
                 }
-                if theme::tab(ui, "Chat", 17.0 * s, self.chat_open).on_hover_text("SJK chat, in its own window").clicked() {
+                let chat = theme::tab(ui, "Chat", 17.0 * s, self.chat_ui.open).on_hover_text("SJK chat, in its own window");
+                if self.chat_ui.unread > 0 {
+                    theme::badge(ui, chat.rect.right_top() + Vec2::new(4.0, -2.0), self.chat_ui.unread);
+                }
+                if chat.clicked() {
                     self.open_chat(&ctx);
                 }
                 if self.core.game_data().is_none() {
@@ -885,13 +916,10 @@ impl App {
     }
 
     fn game_data_row(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("GameData").color(DIM));
-            match self.core.game_data() {
-                Some(path) => ui.monospace(path.display().to_string()),
-                None => ui.label(RichText::new("not found: choose Jedi Academy's GameData folder").color(BAD)),
-            };
-        });
+        match self.core.game_data() {
+            Some(path) => _ = ui.label(RichText::new(path.display().to_string()).color(HOLO)),
+            None => _ = ui.label(RichText::new("Not found: choose Jedi Academy's GameData folder").color(BAD)),
+        }
         ui.horizontal(|ui| {
             if ui.button("Change…").clicked()
                 && let Some(folder) = rfd::FileDialog::new().set_title("Jedi Academy's GameData folder").pick_folder()
@@ -1498,244 +1526,114 @@ impl App {
         });
     }
 
-    /// Open the SJK chat window, or bring it forward.
-    fn open_chat(&mut self, ctx: &egui::Context) {
-        if self.chat_open {
-            ctx.send_viewport_cmd_to(chat_viewport(), egui::ViewportCommand::Focus);
-        }
-        self.chat_open = true;
-    }
-
-    /// SJK chat in a window of its own, beside the launcher's. It reads the hub only
-    /// while open, and not while a game started from here runs (the game reads it).
-    fn chat_window(&mut self, ctx: &egui::Context) {
-        let playing = GAMES.iter().any(|&game| self.core.running(game));
-        let folder = self.core.game_data().map(|game_data| game_data.join("SJK"));
-        self.chat.set_active(self.chat_open, playing, folder);
-        if !self.chat_open {
-            return;
-        }
-        let builder = egui::ViewportBuilder::default()
-            .with_title("SJK chat")
-            .with_inner_size([460.0, 660.0])
-            .with_min_inner_size([360.0, 420.0])
-            .with_icon(Arc::clone(&self.icon))
-            .with_decorations(false);
-        ctx.show_viewport_immediate(chat_viewport(), builder, |ctx, _| {
-            if ctx.input(|input| input.viewport().close_requested()) {
-                self.chat_open = false;
-            }
-            self.chat_page(ctx);
-            window_edges(ctx);
-        });
-    }
-
-    fn chat_page(&mut self, ctx: &egui::Context) {
-        let view = self.chat.view();
-        let (status, lines, online, own, sending, refused) =
-            (view.status.clone(), view.lines.clone(), view.online, view.own_key.clone(), view.sending, view.refused.clone());
-        drop(view);
-        let live = status == ChatStatus::Live;
-
-        egui::TopBottomPanel::top("chat-bar")
-            .frame(egui::Frame::NONE.fill(SPACE).inner_margin(egui::Margin { left: 22, right: 12, top: 12, bottom: 10 }))
-            .show_separator_line(false)
-            .show(ctx, |ui| {
-                let bar = Rect::from_min_max(ctx.screen_rect().min, egui::pos2(ctx.screen_rect().right(), ui.max_rect().top() + 40.0));
-                let bar = ui.interact(bar, egui::Id::new("chat-title-bar"), Sense::click_and_drag());
-                if bar.drag_started_by(egui::PointerButton::Primary) {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
-                }
-                ui.horizontal(|ui| {
-                    ui.set_min_height(32.0);
-                    ui.label(display("SJK chat", 24.0).color(theme::TEXT));
-                    if live {
-                        ui.label(RichText::new(format!("{online} online")).color(DIM));
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        if theme::window_button(ui, WindowButton::Close, 32.0).clicked() {
-                            self.chat_open = false;
-                        }
-                        if theme::window_button(ui, WindowButton::Minimise, 32.0).clicked() {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-                        }
-                    });
-                });
-            });
-
-        egui::TopBottomPanel::bottom("chat-field")
-            .frame(egui::Frame::NONE.fill(SPACE).inner_margin(egui::Margin { left: 22, right: 22, top: 0, bottom: 18 }))
-            .show_separator_line(false)
-            .show(ctx, |ui| {
-                theme::rule(ui);
-                ui.add_space(12.0);
-                let said = self.chat_error.clone().or(refused);
-                if let Some(why) = said {
-                    ui.label(RichText::new(why).color(BAD));
-                    ui.add_space(4.0);
-                }
-                let mut send = false;
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let ready = live && !sending && !self.chat_draft.trim().is_empty();
-                        send |= theme::main_button(ui, if sending { "Sending" } else { "Send" }, Vec2::new(86.0, 38.0), ready).clicked();
-                        let count = self.chat_draft.chars().count();
-                        let colour = if count > sjk_identity::chat::TEXT_MAX { BAD } else { DIM };
-                        ui.label(RichText::new(format!("{count}/{}", sjk_identity::chat::TEXT_MAX)).size(13.0).color(colour));
-                        let field = ui.add_enabled(
-                            live,
-                            egui::TextEdit::singleline(&mut self.chat_draft)
-                                .hint_text("Message SJK chat")
-                                .desired_width(f32::INFINITY)
-                                .margin(Vec2::new(10.0, 9.0)),
-                        );
-                        if field.changed() {
-                            self.chat_error = None;
-                        }
-                        if field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
-                            send = true;
-                            field.request_focus();
-                        }
-                    });
-                });
-                if send && !sending {
-                    match self.chat.send(&self.chat_draft) {
-                        Ok(()) => self.chat_draft.clear(),
-                        Err(why) => self.chat_error = Some(why),
-                    }
-                }
-            });
-
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(SPACE).inner_margin(egui::Margin { left: 22, right: 22, top: 4, bottom: 8 }))
-            .show(ctx, |ui| {
-                let note = match &status {
-                    ChatStatus::Idle | ChatStatus::Connecting => Some(("Connecting to SJK chat…".to_owned(), DIM)),
-                    ChatStatus::Paused => Some(("Paused while you play: SJK chat is in the game".to_owned(), DIM)),
-                    ChatStatus::Unavailable(why) => Some((why.clone(), BAD)),
-                    ChatStatus::Failing(why) => Some((format!("{why}, trying again"), BAD)),
-                    ChatStatus::Live => None,
-                };
-                if let Some((text, colour)) = note {
-                    ui.label(RichText::new(text).color(colour));
-                    ui.add_space(8.0);
-                }
-                if live && lines.is_empty() {
-                    ui.label(RichText::new("Nothing said yet.").color(DIM));
-                }
-                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64);
-                egui::ScrollArea::vertical().auto_shrink(false).stick_to_bottom(true).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 10.0;
-                    for line in &lines {
-                        chat_line(ui, line, line.key_id == own, now);
-                    }
-                });
-            });
-    }
-
     fn settings(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(6.0);
+        theme::page_title(ui, "Settings");
         ui.add_space(8.0);
-        ui.heading("Game folder");
-        self.game_data_row(ui);
-        ui.add_space(8.0);
-        theme::rule(ui);
-        ui.add_space(8.0);
+        theme::section(ui, "Game folder", |ui| self.game_data_row(ui));
         let mut config = self.core.config().clone();
         let before = config.clone();
 
-        ui.heading("Launcher");
-        if ui.checkbox(&mut config.auto_start, "Start with my computer, in the tray").changed()
-            && let Err(error) = system::set_autostart(config.auto_start)
-        {
-            self.say(format!("Start with the computer: {error}"), true);
-            config.auto_start = !config.auto_start;
-        }
-        ui.checkbox(&mut config.close_to_tray, "Closing the window keeps the launcher in the tray");
-        ui.checkbox(&mut config.auto_update, "Install new versions by themselves, the launcher's too (when the game is closed)");
-        ui.horizontal(|ui| {
-            ui.label("Check for new versions every");
-            ui.add(egui::DragValue::new(&mut config.check_hours).range(1..=48).suffix(" h"));
-        });
-
-        ui.add_space(8.0);
-        theme::rule(ui);
-        ui.add_space(8.0);
-        ui.heading("Versions");
-        for game in GAMES {
-            let mut on = config.prereleases(game);
-            if ui.checkbox(&mut on, format!("Offer {} pre-releases", game.name())).changed() {
-                config.prereleases.insert(game, on);
+        theme::section(ui, "Launcher", |ui| {
+            if ui.checkbox(&mut config.auto_start, "Start with my computer, in the tray").changed()
+                && let Err(error) = system::set_autostart(config.auto_start)
+            {
+                self.say(format!("Start with the computer: {error}"), true);
+                config.auto_start = !config.auto_start;
             }
-        }
-
-        ui.add_space(8.0);
-        theme::rule(ui);
-        ui.add_space(8.0);
-        ui.heading("Sith cloud");
-        ui.horizontal(|ui| {
-            ui.label("Server");
-            ui.add(
-                egui::TextEdit::singleline(&mut config.sith_url)
-                    .hint_text("the one the SJK hub names")
-                    .desired_width(320.0),
-            );
-            if ui.small_button("Default").clicked() {
-                config.sith_url.clear();
-            }
-        });
-
-        ui.add_space(8.0);
-        theme::rule(ui);
-        ui.add_space(8.0);
-        ui.heading("Developer");
-        if ui.checkbox(&mut config.dev_mode, "Developer mode: build Sun JK from its source and play that build").changed()
-            && config.dev_mode
-            && config.dev_source.as_deref().is_none_or(|source| !crate::dev::is_source(source))
-        {
-            config.dev_source = crate::dev::detect().or(config.dev_source.take());
-        }
-        if config.dev_mode {
+            ui.checkbox(&mut config.close_to_tray, "Closing the window keeps the launcher in the tray");
+            ui.checkbox(&mut config.auto_update, "Install new versions by themselves, the launcher's too (when the game is closed)");
             ui.horizontal(|ui| {
-                ui.label("Source folder");
-                match &config.dev_source {
-                    Some(source) if crate::dev::is_source(source) => _ = ui.label(RichText::new(source.display().to_string()).color(GOLD)),
-                    Some(source) => _ = ui.label(RichText::new(format!("{} (not SJK's source)", source.display())).color(BAD)),
-                    None => _ = ui.label(RichText::new("not found").color(BAD)),
+                ui.label("Check for new versions every");
+                ui.add(egui::DragValue::new(&mut config.check_hours).range(1..=48).suffix(" h"));
+            });
+        });
+
+        theme::section(ui, "Layout", |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Open on");
+                egui::ComboBox::from_id_salt("start-page").selected_text(config.start_page.label()).width(220.0).show_ui(ui, |ui| {
+                    for page in StartPage::choices() {
+                        ui.selectable_value(&mut config.start_page, page, page.label());
+                    }
+                });
+            });
+            ui.checkbox(&mut config.favourites_beside, "My favourite servers beside the game pages, each a click from Join");
+            theme::hint(ui, "Star a server in Servers, or in Sun JK's own browser (they share the favourites), and it shows there.");
+            ui.add_space(2.0);
+            ui.checkbox(&mut config.chat_at_start, "Open SJK chat with the launcher");
+        });
+
+        theme::section(ui, "Versions", |ui| {
+            for game in GAMES {
+                let mut on = config.prereleases(game);
+                if ui.checkbox(&mut on, format!("Offer {} pre-releases", game.name())).changed() {
+                    config.prereleases.insert(game, on);
                 }
-                if ui.button("Change…").clicked()
-                    && let Some(folder) = rfd::FileDialog::new().set_title("SJK's source folder (a clone of SJK)").pick_folder()
-                {
-                    config.dev_source = Some(folder);
-                    config.dev_branch = None;
-                    self.branches_read = false;
-                }
-                if ui.small_button("Find").clicked()
-                    && let Some(found) = crate::dev::detect()
-                {
-                    config.dev_source = Some(found);
-                    self.branches_read = false;
+            }
+        });
+
+        theme::section(ui, "Sith cloud", |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Server");
+                ui.add(
+                    egui::TextEdit::singleline(&mut config.sith_url)
+                        .hint_text("the one the SJK hub names")
+                        .desired_width(360.0)
+                        .margin(Vec2::new(10.0, 8.0)),
+                );
+                if ui.add_enabled(!config.sith_url.is_empty(), egui::Button::new("Default")).clicked() {
+                    config.sith_url.clear();
                 }
             });
-            ui.label(
-                RichText::new("Its checked-out branch builds in place; other branches build in <source>-wt/test. Needs git and Rust.")
-                    .color(DIM),
-            );
-        }
+        });
 
-        ui.add_space(8.0);
+        theme::section(ui, "Developer", |ui| {
+            if ui.checkbox(&mut config.dev_mode, "Developer mode: build Sun JK from its source and play that build").changed()
+                && config.dev_mode
+                && config.dev_source.as_deref().is_none_or(|source| !crate::dev::is_source(source))
+            {
+                config.dev_source = crate::dev::detect().or(config.dev_source.take());
+            }
+            if config.dev_mode {
+                ui.horizontal(|ui| {
+                    ui.label("Source folder");
+                    match &config.dev_source {
+                        Some(source) if crate::dev::is_source(source) => _ = ui.label(RichText::new(source.display().to_string()).color(GOLD)),
+                        Some(source) => _ = ui.label(RichText::new(format!("{} (not SJK's source)", source.display())).color(BAD)),
+                        None => _ = ui.label(RichText::new("not found").color(BAD)),
+                    }
+                    if ui.button("Change…").clicked()
+                        && let Some(folder) = rfd::FileDialog::new().set_title("SJK's source folder (a clone of SJK)").pick_folder()
+                    {
+                        config.dev_source = Some(folder);
+                        config.dev_branch = None;
+                        self.branches_read = false;
+                    }
+                    if ui.button("Find").clicked()
+                        && let Some(found) = crate::dev::detect()
+                    {
+                        config.dev_source = Some(found);
+                        self.branches_read = false;
+                    }
+                });
+                theme::hint(ui, "Its checked-out branch builds in place; other branches build in <source>-wt/test. Needs git and Rust.");
+            }
+        });
+
         if let Some(folder) = crate::config::folder() {
-            ui.label(RichText::new(format!("Settings: {}", folder.join("launcher.json").display())).color(DIM));
+            theme::hint(ui, format!("Settings: {}", folder.join("launcher.json").display()));
         }
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("{} {}", crate::brand::NAME, crate::self_update::current())).color(DIM));
+            ui.label(RichText::new(format!("{} {}", crate::brand::NAME, crate::self_update::current())).size(13.5).color(DIM));
             if !crate::self_update::allowed() {
-                ui.label(RichText::new("(built from source: updates itself only from a release)").color(DIM));
-            } else if ui.link("Check for a new launcher").clicked() {
+                ui.label(RichText::new("(built from source: updates itself only from a release)").size(13.5).color(DIM));
+            } else if ui.link(RichText::new("Check for a new launcher").size(13.5)).clicked() {
                 let core = self.core.clone();
                 std::thread::spawn(move || core.check_launcher());
             }
         });
+        ui.add_space(12.0);
 
         if format!("{config:?}") != format!("{before:?}") {
             let prereleases_changed = config.prereleases != before.prereleases;
@@ -1820,49 +1718,6 @@ fn legend(ui: &mut egui::Ui) {
         RichText::new(format!("{name}  ")).size(13.0).color(colour).append_to(&mut job, &style, egui::FontSelection::Default, egui::Align::Center);
         RichText::new(meaning).size(13.0).color(DIM).append_to(&mut job, &style, egui::FontSelection::Default, egui::Align::Center);
         ui.add(egui::Label::new(job).wrap());
-    }
-}
-
-fn chat_viewport() -> egui::ViewportId {
-    egui::ViewportId::from_hash_of("sjk-chat")
-}
-
-/// One message as SJK's chat page lays it out: the name in its colours, the verified
-/// tick, the text in the SJK chat's gold flowing after it; Staff and the time on the
-/// right of its first row.
-fn chat_line(ui: &mut egui::Ui, line: &crate::chat::Line, own: bool, now: i64) {
-    use egui::text::{LayoutJob, TextFormat};
-    let body = egui::FontId::proportional(15.0);
-    let strong = egui::FontId::new(15.0, egui::FontFamily::Name("body-strong".into()));
-    let mut job = LayoutJob::default();
-    for (text, colour) in coloured(&line.name) {
-        job.append(&text, 0.0, TextFormat::simple(strong.clone(), colour));
-    }
-    if line.verified {
-        job.append(" ✔", 0.0, TextFormat::simple(body.clone(), GOLD_BRIGHT));
-    }
-    job.append(": ", 0.0, TextFormat::simple(body.clone(), DIM));
-    job.append(&line.text, 0.0, TextFormat::simple(body, crate::chat::GOLD));
-    let lit = ui.painter().add(egui::Shape::Noop);
-    let row = ui.horizontal_top(|ui| {
-        let side = 96.0;
-        let width = (ui.available_width() - side).max(120.0);
-        ui.allocate_ui_with_layout(Vec2::new(width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-            ui.set_width(width);
-            ui.add(egui::Label::new(job).wrap());
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-            ui.label(RichText::new(crate::chat::ago(line.at, now)).size(12.5).color(DIM));
-            if line.staff {
-                ui.label(RichText::new("Staff").size(12.5).color(HOLO));
-            }
-        });
-    });
-    // The player's own lines carry a thin gold mark at their left.
-    if own {
-        let rect = row.response.rect;
-        let mark = Rect::from_min_max(egui::pos2(rect.left() - 10.0, rect.top() + 2.0), egui::pos2(rect.left() - 8.0, rect.bottom() - 2.0));
-        ui.painter().set(lit, egui::Shape::rect_filled(mark, 1.0, GOLD));
     }
 }
 
