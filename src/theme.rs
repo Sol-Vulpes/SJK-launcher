@@ -22,6 +22,8 @@ mod palette {
     pub const GOLD_BRIGHT: Color32 = Color32::from_rgb(0xFF, 0xD9, 0x7A);
     pub const TEXT: Color32 = Color32::from_rgb(0xE2, 0xE9, 0xF6);
     pub const MUTED: Color32 = Color32::from_rgb(0xA9, 0xB5, 0xCB);
+    /// SJK chat's messages: the game's chat gold (`sjk_chat_look::GOLD` in SJK).
+    pub const CHAT_TEXT: Color32 = Color32::from_rgb(0xF5, 0xC7, 0x56);
 }
 
 // JoF: the clan logo's green on a near-black green ground, mint lines. The names
@@ -37,6 +39,8 @@ mod palette {
     pub const GOLD_BRIGHT: Color32 = Color32::from_rgb(0x74, 0xF2, 0x86);
     pub const TEXT: Color32 = Color32::from_rgb(0xE3, 0xF3, 0xE7);
     pub const MUTED: Color32 = Color32::from_rgb(0xA2, 0xBC, 0xA9);
+    /// SJK chat's messages: the look's light text (SJK's chat gold reads as noise on green).
+    pub const CHAT_TEXT: Color32 = Color32::from_rgb(0xE3, 0xF3, 0xE7);
 }
 
 pub use palette::*;
@@ -55,6 +59,11 @@ pub fn gold(alpha: u8) -> Color32 {
 
 pub fn ember(alpha: u8) -> Color32 {
     with_alpha(EMBER, alpha)
+}
+
+/// The raised ground at a strength, for cards over the backdrop.
+pub fn raised(alpha: u8) -> Color32 {
+    with_alpha(RAISED, alpha)
 }
 
 /// Holo at a strength, for lines.
@@ -132,6 +141,11 @@ pub fn install(ctx: &egui::Context) {
     }
     ctx.set_visuals(visuals);
     ctx.style_mut(|style| {
+        // A launcher, not a document: words are not picked up by a drag, so a drag
+        // on the title bar moves the window and a drag on a row does nothing. The
+        // few texts worth copying (a crash's lines, the logs Doctor sends) turn it
+        // back on; chat copies with a right click.
+        style.interaction.selectable_labels = false;
         style.spacing.item_spacing = Vec2::new(10.0, 8.0);
         style.spacing.button_padding = Vec2::new(14.0, 7.0);
         style.spacing.interact_size.y = 30.0;
@@ -168,8 +182,9 @@ pub fn horizon(rect: Rect) -> f32 {
 }
 
 /// The ground: sky fading to the horizon, then (with `floor`) a holo grid running
-/// away from the viewer and SJK's emblem floating over it.
-pub fn backdrop(painter: &Painter, rect: Rect, floor: bool, emblem: Option<&TextureHandle>) {
+/// away from the viewer and SJK's emblem floating over it, left of `beside` (the
+/// width a side panel takes at the right; smaller when that leaves little room).
+pub fn backdrop(painter: &Painter, rect: Rect, floor: bool, emblem: Option<&TextureHandle>, beside: f32) {
     painter.rect_filled(rect, 0.0, SPACE);
     let scale = rect.height() / 800.0;
     if !floor {
@@ -209,8 +224,10 @@ pub fn backdrop(painter: &Painter, rect: Rect, floor: bool, emblem: Option<&Text
     painter.add(mesh);
     painter.rect_filled(Rect::from_min_max(Pos2::new(fade.left(), mid.y), fade.right_bottom()), 0.0, SPACE);
     if let Some(emblem) = emblem {
-        let size = 420.0 * scale;
-        let at = Pos2::new(rect.right() - 70.0 * scale - size, rect.top() + 96.0 * scale);
+        let full = 420.0 * scale;
+        let size = if beside > 0.0 { full.min((rect.width() - beside) * 0.36) } else { full };
+        let gap = if beside > 0.0 { 24.0 * scale } else { 70.0 * scale };
+        let at = Pos2::new(rect.right() - beside - gap - size, rect.top() + 96.0 * scale + (full - size) / 2.0);
         let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
         painter.image(emblem.id(), Rect::from_min_size(at, Vec2::splat(size)), uv, Color32::from_white_alpha(235));
     }
@@ -305,6 +322,17 @@ pub fn tab(ui: &mut egui::Ui, text: &str, size: f32, chosen: bool) -> Response {
     response
 }
 
+/// A small count in the chosen colour, centred on `at` (unread messages beside a tab).
+pub fn badge(ui: &egui::Ui, at: Pos2, count: usize) {
+    let text = if count > 99 { "99+".to_owned() } else { count.to_string() };
+    let galley = ui.painter().layout_no_wrap(text, FontId::new(11.5, strong_family()), SPACE);
+    let size = Vec2::new((galley.size().x + 10.0).max(18.0), 18.0);
+    let rect = Rect::from_center_size(at, size);
+    let painter = ui.painter();
+    painter.rect_filled(rect, 9.0, GOLD_BRIGHT);
+    painter.galley(rect.center() - galley.size() / 2.0, galley, SPACE);
+}
+
 /// A thin progress line, holo on a faint track.
 pub fn progress_line(ui: &mut egui::Ui, width: f32, fraction: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 3.0), Sense::hover());
@@ -312,6 +340,40 @@ pub fn progress_line(ui: &mut egui::Ui, width: f32, fraction: f32) {
     let mut done = rect;
     done.set_width(rect.width() * fraction.clamp(0.0, 1.0));
     ui.painter().rect_filled(done, 0.0, HOLO);
+}
+
+/// The widest a page's section card grows (Settings, Tools, Doctor).
+const SECTION_WIDTH: f32 = 920.0;
+
+/// A page's section: a raised card with a thin holo edge and its title, at most
+/// [`SECTION_WIDTH`] wide, the next one a little below.
+pub fn section<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    // Its margins and edge both sides.
+    let width = ui.available_width().min(SECTION_WIDTH) - 2.0 * 22.0 - 2.0;
+    let inner = egui::Frame::NONE
+        .fill(RAISED)
+        .stroke(Stroke::new(1.0, holo(38)))
+        .corner_radius(8)
+        .inner_margin(egui::Margin::symmetric(22, 18))
+        .show(ui, |ui| {
+            ui.set_width(width);
+            ui.label(display(title, 21.0).color(TEXT));
+            ui.add_space(2.0);
+            add(ui)
+        })
+        .inner;
+    ui.add_space(14.0);
+    inner
+}
+
+/// A page's title, as the Servers and PK3s tabs open.
+pub fn page_title(ui: &mut egui::Ui, text: &str) -> Response {
+    ui.label(display(text, 26.0).color(TEXT))
+}
+
+/// A quieter line under a setting: what it does.
+pub fn hint(ui: &mut egui::Ui, text: impl Into<String>) -> Response {
+    ui.add(egui::Label::new(RichText::new(text).size(13.5).color(MUTED)).wrap())
 }
 
 /// A thin holo rule across the available width.

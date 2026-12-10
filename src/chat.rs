@@ -27,8 +27,6 @@ const FEED_WAIT: u64 = 25;
 const FEED_TIMEOUT: Duration = Duration::from_secs(40);
 /// Between two reads: at most 40 a minute, the hub's allowance for one key.
 const READ_GAP: Duration = Duration::from_millis(1500);
-/// The SJK chat's gold (`sjk_chat_look::GOLD` in SJK).
-pub const GOLD: eframe::egui::Color32 = eframe::egui::Color32::from_rgb(0xF5, 0xC7, 0x56);
 
 /// What the window says above the messages.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -82,6 +80,8 @@ pub struct View {
     pub online: u32,
     /// The player's own key id, to tell their lines apart.
     pub own_key: String,
+    /// The name they wear in SJK, colour codes dropped: lines naming them are lit.
+    pub own_name: String,
     pub sending: bool,
     /// Why the last message did not go.
     pub refused: Option<String>,
@@ -216,7 +216,11 @@ impl Reader {
                 }
             };
             *lock(&self.session) = Some(Arc::clone(&session));
-            lock(&self.view).own_key = session.identity.key_id();
+            {
+                let mut view = lock(&self.view);
+                view.own_key = session.identity.key_id();
+                view.own_name = without_colours(&session.name);
+            }
             self.read(&session);
         }
     }
@@ -380,6 +384,18 @@ pub fn without_colours(text: &str) -> String {
     out
 }
 
+/// "now", "3 min", "2 h", "yesterday", "4 d": a message's age beside its name.
+pub fn short_ago(at: i64, now: i64) -> String {
+    let seconds = (now - at).max(0);
+    match seconds {
+        0..60 => "now".to_owned(),
+        60..3600 => format!("{} min", seconds / 60),
+        3600..86400 => format!("{} h", seconds / 3600),
+        86400..172800 => "yesterday".to_owned(),
+        _ => format!("{} d", seconds / 86400),
+    }
+}
+
 /// "now", "3 minutes ago", "yesterday", as SJK's chat page words it.
 pub fn ago(at: i64, now: i64) -> String {
     let seconds = (now - at).max(0);
@@ -425,5 +441,8 @@ mod tests {
         assert_eq!(ago(100, 130), "now");
         assert_eq!(ago(0, 180), "3 minutes ago");
         assert_eq!(ago(0, 90_000), "yesterday");
+        assert_eq!(short_ago(0, 180), "3 min");
+        assert_eq!(short_ago(0, 7300), "2 h");
+        assert_eq!(short_ago(0, 400_000), "4 d");
     }
 }

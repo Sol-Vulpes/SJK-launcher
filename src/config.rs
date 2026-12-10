@@ -45,6 +45,56 @@ pub struct Config {
     pub graphics: Graphics,
     /// When the player last sent their logs from Doctor, unix seconds (its cooldown).
     pub logs_sent: u64,
+    /// The page the window opens on.
+    pub start_page: StartPage,
+    /// The last game or Servers page shown, for [`StartPage::Last`].
+    pub last_page: StartPage,
+    /// SJK's favourite servers beside the game pages, each a click from Join.
+    pub favourites_beside: bool,
+    /// Open SJK chat's window with the launcher's (not when it starts in the tray).
+    pub chat_at_start: bool,
+}
+
+/// Where the window opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StartPage {
+    Sjk,
+    Jof,
+    Servers,
+    /// The page shown last time.
+    Last,
+}
+
+impl Default for StartPage {
+    /// The brand's own game first.
+    fn default() -> Self {
+        Self::game(crate::brand::GAMES[0])
+    }
+}
+
+impl StartPage {
+    pub fn game(game: Game) -> Self {
+        match game {
+            Game::Sjk => Self::Sjk,
+            Game::Jof => Self::Jof,
+        }
+    }
+
+    /// The choices in Settings, the brand's game first.
+    pub fn choices() -> [Self; 4] {
+        let [first, second] = crate::brand::GAMES;
+        [Self::game(first), Self::game(second), Self::Servers, Self::Last]
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sjk => Game::Sjk.name(),
+            Self::Jof => Game::Jof.name(),
+            Self::Servers => "Servers",
+            Self::Last => "The page I left it on",
+        }
+    }
 }
 
 /// The graphics API Sun JK uses: wgpu's own pick, or one forced through `WGPU_BACKEND`
@@ -104,8 +154,18 @@ impl Default for Config {
             dev_branch: None,
             graphics: Graphics::Auto,
             logs_sent: 0,
+            start_page: StartPage::default(),
+            last_page: StartPage::default(),
+            favourites_beside: true,
+            chat_at_start: false,
         }
     }
+}
+
+/// Debug builds taking a screenshot (`SJK_LAUNCHER_SHOT`, `app.rs`): they run beside
+/// the player's own launcher, off the screen, and save and install nothing.
+pub fn shooting() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("SJK_LAUNCHER_SHOT").is_some()
 }
 
 pub fn folder() -> Option<PathBuf> {
@@ -132,6 +192,9 @@ impl Config {
 
     /// Written to a temporary file then renamed, so a crash never leaves half a file.
     pub fn save(&self) {
+        if shooting() {
+            return;
+        }
         let Some(path) = file() else { return };
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);

@@ -21,8 +21,9 @@ pub(super) struct ServersTab {
     pub(super) filter: Filter,
     /// The server whose players show beside the list.
     open: Option<SocketAddr>,
-    /// SJK's favourites, read when the tab first shows.
-    favourites: Option<BTreeSet<SocketAddr>>,
+    /// SJK's favourites, read again every few seconds (SJK's browser changes them too).
+    pub(super) favourites: Option<BTreeSet<SocketAddr>>,
+    favourites_read: Option<std::time::Instant>,
     pictures: HashMap<(String, String), egui::TextureHandle>,
 }
 
@@ -31,7 +32,7 @@ impl App {
         self.core.game_data().map(|game_data| game_data.join("SJK").join("favorites.json"))
     }
 
-    fn playing(&self) -> bool {
+    pub(super) fn playing(&self) -> bool {
         GAMES.iter().any(|&game| self.core.running(game))
     }
 
@@ -39,9 +40,17 @@ impl App {
     pub(super) fn servers_shown(&mut self) {
         let folder = self.core.game_data().map(|game_data| game_data.join("SJK"));
         self.servers.shown(!self.playing(), folder);
-        if self.servers_tab.favourites.is_none() {
+        self.read_favourites();
+    }
+
+    /// SJK's favourites, read again when the last read is a few seconds old.
+    pub(super) fn read_favourites(&mut self) -> BTreeSet<SocketAddr> {
+        let stale = self.servers_tab.favourites_read.is_none_or(|at| at.elapsed() > std::time::Duration::from_secs(5));
+        if self.servers_tab.favourites.is_none() || stale {
             self.servers_tab.favourites = Some(self.favourites_path().map(|path| servers::read_favourites(&path)).unwrap_or_default());
+            self.servers_tab.favourites_read = Some(std::time::Instant::now());
         }
+        self.servers_tab.favourites.clone().unwrap_or_default()
     }
 
     fn toggle_favourite(&mut self, server: SocketAddr) {
@@ -57,7 +66,7 @@ impl App {
         }
     }
 
-    fn join(&mut self, server: SocketAddr) {
+    pub(super) fn join(&mut self, server: SocketAddr) {
         match self.core.join(server) {
             Ok(()) => self.say(format!("Starting Sun JK on {server}"), false),
             Err(why) => self.say(format!("Cannot join: {why}"), true),
@@ -65,7 +74,7 @@ impl App {
     }
 
     /// Why Join cannot start Sun JK now, if it cannot.
-    fn join_blocked(&self) -> Option<&'static str> {
+    pub(super) fn join_blocked(&self) -> Option<&'static str> {
         if self.playing() {
             return Some("A game started from the launcher is running: leave it first");
         }
@@ -184,9 +193,16 @@ impl App {
                 self.servers_tab.open = None;
                 self.servers.close();
             } else {
-                self.servers_tab.open = Some(server);
-                self.servers.open(server);
+                self.open_server(server);
             }
+        }
+    }
+
+    /// Show `server`'s players beside the list (not while a game started from here runs).
+    pub(super) fn open_server(&mut self, server: SocketAddr) {
+        if !self.playing() {
+            self.servers_tab.open = Some(server);
+            self.servers.open(server);
         }
     }
 
@@ -199,8 +215,6 @@ impl App {
         let mut action = whole.on_hover_cursor(egui::CursorIcon::PointingHand).clicked().then_some(RowAction::Open);
         let row = ui.horizontal(|ui| {
             ui.set_height(ROW_HEIGHT);
-            // Plain text, so a click anywhere on the row reaches it.
-            ui.style_mut().interaction.selectable_labels = false;
             let star = RichText::new(if favourite { "★" } else { "☆" }).size(17.0).color(if favourite { GOLD_BRIGHT } else { DIM });
             if ui
                 .add(egui::Label::new(star).sense(egui::Sense::click()))
@@ -415,7 +429,7 @@ enum RowAction {
 }
 
 /// A name in Jedi Academy's colours, as SJK lifts them.
-fn name_job(name: &str, size: f32) -> egui::text::LayoutJob {
+pub(super) fn name_job(name: &str, size: f32) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     for (text, colour) in coloured(name) {
         job.append(&text, 0.0, egui::TextFormat::simple(egui::FontId::proportional(size), colour));
@@ -438,7 +452,7 @@ fn tick_colour(tick: Tick) -> Option<Color32> {
     Some(Color32::from_rgb((r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8))
 }
 
-fn ping_colour(ping: u32) -> Color32 {
+pub(super) fn ping_colour(ping: u32) -> Color32 {
     match ping {
         0..100 => theme::TEXT,
         100..200 => DIM,

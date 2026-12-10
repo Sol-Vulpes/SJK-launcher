@@ -32,7 +32,8 @@ use std::sync::Arc;
 
 fn main() -> eframe::Result {
     let minimized = std::env::args().any(|arg| arg == system::MINIMIZED);
-    if !instance::claim(minimized) {
+    let shooting = config::shooting();
+    if !shooting && !instance::claim(minimized) {
         // Already running: it shows its window (unless this was the autostart).
         return Ok(());
     }
@@ -44,6 +45,10 @@ fn main() -> eframe::Result {
     }
     // One separator throughout (Steam's library paths mix them).
     config.game_data = config.game_data.map(|path| path.components().collect());
+    if shooting {
+        // A screenshot run beside the player's own launcher: it installs nothing.
+        config.auto_update = false;
+    }
 
     let icon = egui::IconData {
         rgba: system::icon_rgba(64),
@@ -60,6 +65,12 @@ fn main() -> eframe::Result {
             .with_icon(Arc::new(icon))
             .with_visible(!(minimized && cfg!(windows))),
         ..Default::default()
+    };
+    let options = if shooting {
+        // A screenshot run draws off the screen.
+        eframe::NativeOptions { viewport: options.viewport.with_position([-4000.0, -4000.0]), ..options }
+    } else {
+        options
     };
     eframe::run_native(
         brand::NAME,
