@@ -3520,7 +3520,7 @@ dependencies = [
 
 [[package]]
 name = "sjk-launcher"
-version = "0.4.6"
+version = "0.4.7"
 dependencies = [
  "auto-launch",
  "directories",
