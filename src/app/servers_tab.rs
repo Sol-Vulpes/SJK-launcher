@@ -174,15 +174,17 @@ impl App {
         let mut star = None;
         egui::ScrollArea::vertical().auto_shrink(false).show_rows(ui, ROW_HEIGHT, rows.len(), |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
+            let mut pill = crate::fx::Pill::begin(ui, "servers", 6.0);
             for &at in &rows[range] {
                 let server = &list[at];
                 let players = sjk.get(&server.address).map_or(&[][..], Vec::as_slice);
-                match self.server_row(ui, server, players, favourites.contains(&server.address)) {
+                match self.server_row(ui, server, players, favourites.contains(&server.address), &mut pill) {
                     Some(RowAction::Open) => open = Some(server.address),
                     Some(RowAction::Star) => star = Some(server.address),
                     None => {}
                 }
             }
+            pill.finish();
         });
         if let Some(server) = star {
             self.toggle_favourite(server);
@@ -206,12 +208,13 @@ impl App {
         }
     }
 
-    fn server_row(&self, ui: &mut egui::Ui, server: &Server, sjk: &[Presence], favourite: bool) -> Option<RowAction> {
+    fn server_row(&self, ui: &mut egui::Ui, server: &Server, sjk: &[Presence], favourite: bool, pill: &mut crate::fx::Pill) -> Option<RowAction> {
         let open = self.servers_tab.open == Some(server.address);
         let lit = ui.painter().add(egui::Shape::Noop);
         // The whole row opens it. Made first, so the star laid over it takes its clicks.
         let whole = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), ROW_HEIGHT));
         let whole = ui.interact(whole, egui::Id::new(("server-row", server.address)), egui::Sense::click());
+        let pressed = whole.clone();
         let mut action = whole.on_hover_cursor(egui::CursorIcon::PointingHand).clicked().then_some(RowAction::Open);
         let row = ui.horizontal(|ui| {
             ui.set_height(ROW_HEIGHT);
@@ -258,12 +261,15 @@ impl App {
                 });
             });
         });
+        // The open server on a lit band; the one under the pointer on the list's pill.
         let rect = row.response.rect.expand2(Vec2::new(8.0, 0.0));
-        let hovered = ui.rect_contains_pointer(rect);
-        if open || hovered {
-            let fill = if open { theme::gold(34) } else { theme::holo(10) };
-            ui.painter().set(lit, egui::Shape::rect_filled(rect, 4.0, fill));
-        }
+        let band = rect.shrink2(Vec2::new(0.0, 2.0));
+        let strength = ui.ctx().animate_bool_with_time(pressed.id.with("lit"), open, 0.3);
+        let mut shapes = Vec::new();
+        crate::fx::lit_band(&mut shapes, band, 6.0, crate::fx::pointer(ui.ctx()), strength);
+        crate::fx::set(ui.painter(), lit, shapes);
+        pill.offer_rect(pressed.id, band, open, ui.rect_contains_pointer(rect));
+        pill.offer(band, open, &pressed);
         let rule = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 1.0), rect.right_bottom());
         ui.painter().rect_filled(rule, 0.0, theme::holo(28));
         action

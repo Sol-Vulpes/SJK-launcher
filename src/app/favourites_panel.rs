@@ -99,6 +99,13 @@ fn card(ui: &mut egui::Ui, address: SocketAddr, server: Option<&crate::servers::
     let fill = if hovered { theme::raised(245) } else { theme::raised(215) };
     let stroke = egui::Stroke::new(1.0, if hovered { theme::holo(110) } else { theme::holo(45) });
     ui.painter().rect(rect, 6.0, fill, stroke, egui::StrokeKind::Inside);
+    // A soft light under the pointer, the edge glowing nearest it; a click ripples.
+    let mut light = Vec::new();
+    let pointer = crate::fx::pointer(ui.ctx());
+    crate::fx::spotlight(&mut light, rect, pointer, 1.0);
+    crate::fx::glow_edge(&mut light, rect, 6.0, pointer, 1.0);
+    ui.painter().extend(light);
+    crate::fx::Press::of(ui.ctx(), whole.id.with("press"), &whole).ripple(ui.painter(), rect, 6.0, false);
     let mut action = whole.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Open it in Servers: its players").clicked().then_some(Card::Open);
     let inner = rect.shrink2(Vec2::new(12.0, 8.0));
     ui.scope_builder(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {

@@ -336,9 +336,11 @@ impl App {
         }
         egui::ScrollArea::vertical().auto_shrink(false).show_rows(ui, ROW_HEIGHT, rows.len(), |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
+            let mut pill = crate::fx::Pill::begin(ui, "pk3s", 6.0);
             for &at in &rows[range] {
-                self.pk3_row(ui, &index, at, &managed);
+                self.pk3_row(ui, &index, at, &managed, &mut pill);
             }
+            pill.finish();
         });
     }
 
@@ -381,7 +383,7 @@ impl App {
         }
     }
 
-    fn pk3_row(&mut self, ui: &mut egui::Ui, index: &Index, at: usize, managed: &HashMap<String, Managed>) {
+    fn pk3_row(&mut self, ui: &mut egui::Ui, index: &Index, at: usize, managed: &HashMap<String, Managed>, pill: &mut crate::fx::Pill) {
         let pk3 = &index.pk3s[at];
         let open = self.pk3.open.as_ref() == Some(&pk3.path);
         let lit = ui.painter().add(egui::Shape::Noop);
@@ -458,12 +460,14 @@ impl App {
                 });
             });
         });
+        // The open PK3 on a lit band; the one under the pointer on the list's pill.
         let rect = row.response.rect.expand2(Vec2::new(8.0, 0.0));
-        let hovered = ui.rect_contains_pointer(rect);
-        if open || hovered {
-            let fill = if open { theme::gold(34) } else { theme::holo(10) };
-            ui.painter().set(lit, egui::Shape::rect_filled(rect, 4.0, fill));
-        }
+        let band = rect.shrink2(Vec2::new(0.0, 2.0));
+        let strength = ui.ctx().animate_bool_with_time(egui::Id::new(("pk3-lit", &pk3.path)), open, 0.3);
+        let mut shapes = Vec::new();
+        crate::fx::lit_band(&mut shapes, band, 6.0, crate::fx::pointer(ui.ctx()), strength);
+        crate::fx::set(ui.painter(), lit, shapes);
+        pill.offer_rect(egui::Id::new(("pk3-row", &pk3.path)), band, open, ui.rect_contains_pointer(rect));
         let rule = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 1.0), rect.right_bottom());
         ui.painter().rect_filled(rule, 0.0, theme::holo(28));
     }

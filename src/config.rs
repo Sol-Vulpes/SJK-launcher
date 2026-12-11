@@ -53,6 +53,9 @@ pub struct Config {
     pub favourites_beside: bool,
     /// Open SJK chat's window with the launcher's (not when it starts in the tray).
     pub chat_at_start: bool,
+    /// SJK UI's flourishes (`fx.rs`): lights under the pointer, a sliding highlight,
+    /// presses, titles appearing; off keeps everything still.
+    pub effects: bool,
 }
 
 /// Where the window opens.
@@ -158,6 +161,7 @@ impl Default for Config {
             last_page: StartPage::default(),
             favourites_beside: true,
             chat_at_start: false,
+            effects: true,
         }
     }
 }

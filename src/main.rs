@@ -11,6 +11,7 @@ mod config;
 mod content;
 mod dev;
 mod doctor;
+mod fx;
 mod state;
 mod game_log;
 mod gamedata;

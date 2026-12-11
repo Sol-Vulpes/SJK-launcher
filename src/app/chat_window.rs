@@ -390,8 +390,10 @@ fn chat_line(ui: &mut egui::Ui, line: &Line, looks: Looks) -> Option<String> {
         ui.painter().rect_filled(rect.expand2(Vec2::new(8.0, 2.0)), 4.0, theme::gold(26));
     }
     if looks.own {
-        let mark = Rect::from_min_max(egui::pos2(rect.left() - 10.0, rect.top() + 2.0), egui::pos2(rect.left() - 8.0, rect.bottom() - 2.0));
-        ui.painter().rect_filled(mark, 1.0, GOLD);
+        // The player's own lines: a faint band in a thin gold edge, never a mark at their side.
+        let band = rect.expand2(Vec2::new(8.0, 2.0));
+        ui.painter().rect_filled(band, 4.0, theme::holo(10));
+        ui.painter().rect_stroke(band, 4.0, egui::Stroke::new(1.0, theme::gold(70)), egui::StrokeKind::Inside);
     }
     copy
 }
