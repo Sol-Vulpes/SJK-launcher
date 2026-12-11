@@ -25,6 +25,8 @@ static ON: AtomicBool = AtomicBool::new(true);
 
 /// The launcher's "Menu effects" setting, read every frame.
 pub fn set_enabled(on: bool) {
+    // Debug builds: `SJK_LAUNCHER_FX=0` holds them still, to compare.
+    let on = on && !(cfg!(debug_assertions) && std::env::var("SJK_LAUNCHER_FX").as_deref() == Ok("0"));
     ON.store(on, Ordering::Relaxed);
 }
 
@@ -205,8 +207,16 @@ pub fn set(painter: &Painter, slot: egui::layers::ShapeIdx, shapes: Vec<Shape>) 
 /// stands in for it, so a screenshot run shows the lights it makes.
 pub fn pointer(ctx: &Context) -> Option<Pos2> {
     #[cfg(debug_assertions)]
-    if let Some((x, y)) = std::env::var("SJK_LAUNCHER_POINTER").ok().and_then(|at| at.split_once(',').and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?)))) {
-        return Some(Pos2::new(x, y));
+    if let Ok(at) = std::env::var("SJK_LAUNCHER_POINTER") {
+        // `move`: round and round the window, to time the lights following it.
+        if at == "move" {
+            let time = now(ctx) as f32;
+            let screen = ctx.screen_rect();
+            return Some(screen.center() + Vec2::new((time * 1.3).cos() * screen.width() * 0.4, (time * 1.3).sin() * screen.height() * 0.4));
+        }
+        if let Some((x, y)) = at.split_once(',').and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?))) {
+            return Some(Pos2::new(x, y));
+        }
     }
     ctx.pointer_hover_pos()
 }
@@ -294,6 +304,9 @@ impl Press {
 
 #[derive(Clone, Copy)]
 struct PillState {
+    /// The item it stands on: it follows that one at once (a list scrolling), and
+    /// slides only to another.
+    item: Id,
     rect: [f32; 4],
     speed: [f32; 4],
     shown: f32,
@@ -307,7 +320,7 @@ pub struct Pill {
     id: Id,
     slot: egui::layers::ShapeIdx,
     painter: Painter,
-    target: Option<(Rect, bool)>,
+    target: Option<(Rect, bool, Id)>,
     pressed: Option<(Id, egui::Response, Rect)>,
     radius: f32,
 }
@@ -323,7 +336,7 @@ impl Pill {
     /// One item: where its pill would stand, whether it is the chosen one, and its
     /// response (the pill stands there while it is hovered and presses with it).
     pub fn offer(&mut self, rect: Rect, chosen: bool, response: &egui::Response) {
-        self.offer_rect(rect, chosen, response.hovered() || response.is_pointer_button_down_on());
+        self.offer_rect(response.id, rect, chosen, response.hovered() || response.is_pointer_button_down_on());
         let press = self.id.with(response.id);
         if response.is_pointer_button_down_on() || self.painter.ctx().data(|data| data.get_temp::<PressState>(press)).is_some() {
             self.pressed = Some((press, response.clone(), rect));
@@ -332,27 +345,33 @@ impl Pill {
 
     /// One item without a response of its own (a row of several controls): the pill
     /// stands there while `hovered`, and does not press.
-    pub fn offer_rect(&mut self, rect: Rect, chosen: bool, hovered: bool) {
+    pub fn offer_rect(&mut self, item: Id, rect: Rect, chosen: bool, hovered: bool) {
         if hovered {
-            self.target = Some((rect, chosen));
+            self.target = Some((rect, chosen, item));
         }
     }
 
     /// Draws the pill behind the items.
     pub fn finish(self) {
         let ctx = self.painter.ctx().clone();
-        let dt = ctx.input(|input| input.stable_dt).min(1.0 / 20.0);
+        // After a still spell the last frame's time is long ago: one frame's step at most.
+        let dt = ctx.input(|input| input.stable_dt).min(1.0 / 30.0);
         let mut state = ctx.data(|data| data.get_temp::<PillState>(self.id));
         let mut shapes = Vec::new();
         let mut moving = false;
         match (self.target, state.as_mut()) {
-            (Some((rect, _)), None) => {
+            (Some((rect, _, item)), None) => {
                 let at = [rect.left(), rect.top(), rect.right(), rect.bottom()];
-                state = Some(PillState { rect: at, speed: [0.0; 4], shown: if enabled() { 0.0 } else { 1.0 } });
+                state = Some(PillState { item, rect: at, speed: [0.0; 4], shown: if enabled() { 0.0 } else { 1.0 } });
                 moving = true;
             }
-            (Some((rect, _)), Some(state)) => {
+            (Some((rect, _, item)), Some(state)) => {
                 let at = [rect.left(), rect.top(), rect.right(), rect.bottom()];
+                if state.item == item && state.speed.iter().all(|speed| speed.abs() < 1.0) {
+                    // Settled on this item: stay on it as it moves (scrolling).
+                    state.rect = at;
+                }
+                state.item = item;
                 if state.shown < 0.05 || !enabled() {
                     // Gone, or no motion wanted: it appears afresh where it is wanted.
                     state.rect = at;
@@ -381,7 +400,7 @@ impl Pill {
         if let Some(state) = state {
             let [left, top, right, bottom] = state.rect;
             let mut rect = Rect::from_min_max(Pos2::new(left, top), Pos2::new(right, bottom));
-            let chosen = self.target.is_some_and(|(_, chosen)| chosen);
+            let chosen = self.target.is_some_and(|(_, chosen, _)| chosen);
             let strength = state.shown * if chosen { 0.3 } else { 1.0 };
             let press = self.pressed.as_ref().map(|(id, response, _)| Press::of(&ctx, *id, response));
             if let Some(press) = &press {

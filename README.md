@@ -68,6 +68,11 @@ A small launcher for Jedi Academy that installs, updates and starts
 - **Layout** (Settings): the page the window opens on (either game, Servers, or the
   page it was left on), the favourites column, opening SJK chat with the
   launcher, and **Menu effects**.
+- **Sun look:** the SJK Launcher wears the SJK UI's Solar theme, the game's default
+  (an ember-brown ground, amber line-work, sun gold for the chosen and the main
+  action, a warm white for text), and its game pages a sun rising behind the emblem,
+  its rays across the sky and its light pooling on a gold horizon. Other pages keep a
+  quieter sky with the sun's glow in a corner. The JoF Launcher keeps its green.
 - **Menu effects** (Settings > Layout, on by default): Sun JK's menu touches
   (`src/fx.rs`, after SJK's `docs/sjk-ui.md` "Effects"). The chosen tab, row or file
   stands on a lit band (a gold wash in a faint gold edge, never a bar at its side);

@@ -467,7 +467,7 @@ impl App {
         let mut shapes = Vec::new();
         crate::fx::lit_band(&mut shapes, band, 6.0, crate::fx::pointer(ui.ctx()), strength);
         crate::fx::set(ui.painter(), lit, shapes);
-        pill.offer_rect(band, open, ui.rect_contains_pointer(rect));
+        pill.offer_rect(egui::Id::new(("pk3-row", &pk3.path)), band, open, ui.rect_contains_pointer(rect));
         let rule = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 1.0), rect.right_bottom());
         ui.painter().rect_filled(rule, 0.0, theme::holo(28));
     }

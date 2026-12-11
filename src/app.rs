@@ -231,6 +231,8 @@ enum Action {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        #[cfg(debug_assertions)]
+        let _timing = Timing::start(ctx);
         if self.core.hidden.load(Ordering::Relaxed) && !ctx.input(|input| input.viewport().minimized.unwrap_or(false)) {
             // Started with --minimized, or hidden from the tray before this frame.
             self.hide(ctx);
@@ -370,6 +372,36 @@ fn window_edges(ctx: &egui::Context) {
     ctx.set_cursor_icon(cursor);
     if ctx.input(|input| input.pointer.primary_pressed()) {
         ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(direction));
+    }
+}
+
+/// Debug builds only: `SJK_LAUNCHER_PERF=1` prints, every second, the frames drawn and
+/// how long `update` took (its mean and its worst).
+#[cfg(debug_assertions)]
+struct Timing(std::time::Instant);
+
+#[cfg(debug_assertions)]
+impl Timing {
+    fn start(_ctx: &egui::Context) -> Option<Self> {
+        std::env::var_os("SJK_LAUNCHER_PERF").map(|_| Self(std::time::Instant::now()))
+    }
+}
+
+#[cfg(debug_assertions)]
+impl Drop for Timing {
+    fn drop(&mut self) {
+        use std::sync::Mutex;
+        static SECOND: Mutex<(Option<std::time::Instant>, u32, f64, f64)> = Mutex::new((None, 0, 0.0, 0.0));
+        let took = self.0.elapsed().as_secs_f64() * 1000.0;
+        let mut second = SECOND.lock().unwrap();
+        let began = *second.0.get_or_insert(self.0);
+        second.1 += 1;
+        second.2 += took;
+        second.3 = second.3.max(took);
+        if began.elapsed().as_secs_f64() >= 1.0 {
+            eprintln!("perf: {} frames, update {:.2} ms mean, {:.2} ms worst", second.1, second.2 / second.1 as f64, second.3);
+            *second = (Some(std::time::Instant::now()), 0, 0.0, 0.0);
+        }
     }
 }
 

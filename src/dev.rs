@@ -77,8 +77,20 @@ fn git_out(dir: &Path, args: &[&str]) -> Result<String, String> {
 }
 
 /// The branch the source folder has checked out, `None` when detached.
+/// Read from `HEAD` itself, not by starting git: the dock asks every frame, and a git
+/// process each time held the window to a few frames a second.
 pub fn current_branch(source: &Path) -> Option<String> {
-    git_out(source, &["symbolic-ref", "--short", "-q", "HEAD"]).ok().filter(|name| !name.is_empty())
+    let dot_git = source.join(".git");
+    // A worktree's `.git` is a file naming its git folder.
+    let folder = match std::fs::read_to_string(&dot_git) {
+        Ok(text) => {
+            let named = PathBuf::from(text.trim().strip_prefix("gitdir:")?.trim());
+            if named.is_absolute() { named } else { source.join(named) }
+        }
+        Err(_) => dot_git,
+    };
+    let head = std::fs::read_to_string(folder.join("HEAD")).ok()?;
+    head.trim().strip_prefix("ref: refs/heads/").map(str::to_owned).filter(|name| !name.is_empty())
 }
 
 /// The source's branches, newest commit first: local ones, then `origin`'s that
