@@ -234,7 +234,9 @@ pub fn backdrop(painter: &Painter, rect: Rect, floor: bool, emblem: Option<&Text
 }
 
 /// The screen's one main action: gold, or an outline while it cannot be pressed.
-/// Drawn by hand: egui's button sets large text well below its middle.
+/// Drawn by hand: egui's button sets large text well below its middle. It sinks when
+/// pressed and ripples from the click, a light sweeps across it when the pointer
+/// arrives, and a light runs round it while the keys focus it (`fx.rs`).
 pub fn main_button(ui: &mut egui::Ui, text: &str, size: Vec2, enabled: bool) -> Response {
     let colour = if enabled { SPACE } else { MUTED };
     let galley = ui.painter().layout_no_wrap(text.to_owned(), FontId::new(size.y * 0.44, display_family()), colour);
@@ -247,10 +249,33 @@ pub fn main_button(ui: &mut egui::Ui, text: &str, size: Vec2, enabled: bool) -> 
     } else {
         (GOLD, Stroke::NONE)
     };
+    let press = crate::fx::Press::of(ui.ctx(), response.id.with("press"), &response);
+    let drawn = press.apply(rect);
     let painter = ui.painter();
-    painter.rect(rect, 6.0, fill, stroke, StrokeKind::Inside);
-    painter.galley(rect.center() - galley.size() / 2.0, galley, colour);
+    painter.rect(drawn, 6.0, fill, stroke, StrokeKind::Inside);
+    if enabled {
+        crate::fx::shimmer(painter, response.id.with("shimmer"), drawn, response.hovered());
+        press.ripple(painter, drawn, 6.0, false);
+    }
+    let text_at = drawn.center() - galley.size() * press.scale / 2.0;
+    if press.scale == 1.0 {
+        painter.galley(text_at, galley, colour);
+    } else {
+        // Sunk with the button: the words laid again at its size.
+        let font = FontId::new(size.y * 0.44 * press.scale, display_family());
+        let galley = painter.layout_no_wrap(text.to_owned(), font, colour);
+        painter.galley(drawn.center() - galley.size() / 2.0, galley, colour);
+    }
+    if response.has_focus() {
+        crate::fx::moving_border(painter, drawn.expand(2.0), 8.0);
+    }
     if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
+}
+
+/// A light running round a main button that cannot be pressed while it works
+/// (installing, building): the work is going on.
+pub fn working(ui: &egui::Ui, button: Rect) {
+    crate::fx::moving_border(ui.painter(), button, 6.0);
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -302,22 +327,24 @@ pub fn window_button(ui: &mut egui::Ui, kind: WindowButton, size: f32) -> Respon
     response
 }
 
-/// A navigation tab: gold and underlined when chosen.
-pub fn tab(ui: &mut egui::Ui, text: &str, size: f32, chosen: bool) -> Response {
+/// A navigation tab: its words gold on a lit band when chosen (never a line under
+/// or beside it); the tab under the pointer stands on `pill`, the group's hover
+/// backdrop, which slides from tab to tab.
+pub fn tab(ui: &mut egui::Ui, text: &str, size: f32, chosen: bool, pill: &mut crate::fx::Pill) -> Response {
     let colour = if chosen { GOLD_BRIGHT } else { MUTED };
+    let band = ui.painter().add(egui::Shape::Noop);
     let response = ui.add(egui::Label::new(display(text, size).color(colour)).sense(Sense::click()));
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let line = if chosen {
-        Some(GOLD)
-    } else if response.hovered() {
-        Some(holo(120))
-    } else {
-        None
-    };
-    if let Some(colour) = line {
-        let rect = response.rect;
-        let y = rect.bottom() + 5.0;
-        ui.painter().line_segment([Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)], Stroke::new(2.0, colour));
+    let rect = response.rect.expand2(Vec2::new(size * 0.6, size * 0.2));
+    let lit = ui.ctx().animate_bool_with_time(response.id.with("lit"), chosen, 0.3);
+    let mut shapes = Vec::new();
+    crate::fx::lit_band(&mut shapes, rect, 6.0, crate::fx::pointer(ui.ctx()), lit);
+    crate::fx::set(ui.painter(), band, shapes);
+    pill.offer(rect, chosen, &response);
+    if response.hovered() && !chosen {
+        // The words brighten with the pill under them.
+        let galley = ui.painter().layout_no_wrap(text.to_owned(), FontId::new(size, display_family()), TEXT);
+        ui.painter().galley(response.rect.min, galley, TEXT);
     }
     response
 }
@@ -350,25 +377,29 @@ const SECTION_WIDTH: f32 = 920.0;
 pub fn section<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     // Its margins and edge both sides.
     let width = ui.available_width().min(SECTION_WIDTH) - 2.0 * 22.0 - 2.0;
-    let inner = egui::Frame::NONE
+    let shown = egui::Frame::NONE
         .fill(RAISED)
         .stroke(Stroke::new(1.0, holo(38)))
         .corner_radius(8)
         .inner_margin(egui::Margin::symmetric(22, 18))
         .show(ui, |ui| {
             ui.set_width(width);
-            ui.label(display(title, 21.0).color(TEXT));
+            crate::fx::reveal(ui, title, FontId::new(21.0, display_family()), TEXT);
             ui.add_space(2.0);
             add(ui)
-        })
-        .inner;
+        });
+    // Its edge lights nearest the pointer.
+    let mut glow = Vec::new();
+    crate::fx::glow_edge(&mut glow, shown.response.rect, 8.0, crate::fx::pointer(ui.ctx()), 0.8);
+    ui.painter().extend(glow);
     ui.add_space(14.0);
-    inner
+    shown.inner
 }
 
 /// A page's title, as the Servers and PK3s tabs open.
+/// It appears word by word as the page shows.
 pub fn page_title(ui: &mut egui::Ui, text: &str) -> Response {
-    ui.label(display(text, 26.0).color(TEXT))
+    crate::fx::reveal(ui, text, FontId::new(26.0, display_family()), TEXT)
 }
 
 /// A quieter line under a setting: what it does.

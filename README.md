@@ -66,8 +66,18 @@ A small launcher for Jedi Academy that installs, updates and starts
   While only it shows, only the favourites are asked (every minute, never from the
   tray or while a game started from here runs), and their SJK players.
 - **Layout** (Settings): the page the window opens on (either game, Servers, or the
-  page it was left on), the favourites column, and opening SJK chat with the
-  launcher.
+  page it was left on), the favourites column, opening SJK chat with the
+  launcher, and **Menu effects**.
+- **Menu effects** (Settings > Layout, on by default): Sun JK's menu touches
+  (`src/fx.rs`, after SJK's `docs/sjk-ui.md` "Effects"). The chosen tab, row or file
+  stands on a lit band (a gold wash in a faint gold edge, never a bar at its side);
+  the tab or row under the pointer stands on a glass pill that slides from one to the
+  next and sinks, flashes and ripples when clicked. Cards' and section cards' edges
+  glow nearest the pointer, with a soft light under it. The gold button sinks and
+  ripples when pressed, catches a sweeping light when the pointer arrives, and a
+  light runs round it while it installs (or while the keys focus it). Page titles
+  appear word by word, the game's name resolves letter by letter under a lamp.
+  Nothing asks for frames once it is still; off, everything keeps its still look.
 - **Tray and autostart:** closing the window keeps the launcher in the tray, and
   *Start with my computer* runs it hidden at login (`--minimized`). It checks GitHub
   every few hours and can install new versions by itself while the game is closed.

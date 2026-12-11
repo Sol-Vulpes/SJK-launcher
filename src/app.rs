@@ -249,6 +249,7 @@ impl eframe::App for App {
             self.tooltip = summary;
         }
         self.play_when_installed();
+        crate::fx::set_enabled(self.core.config().effects);
         // Debug builds: SJK_LAUNCHER_TAB=chat draws the chat page in the main window
         // (the one window a screenshot reaches), at the chat window's size.
         #[cfg(debug_assertions)]
@@ -439,19 +440,20 @@ impl App {
             // As tall as the window buttons, so the tabs share their middle.
             ui.set_min_height(34.0 * s);
             ui.spacing_mut().item_spacing.x = 36.0 * s;
+            let mut pill = crate::fx::Pill::begin(ui, "header", 6.0);
             for game in GAMES {
-                if theme::tab(ui, game.name(), 22.0 * s, self.tab == Tab::Game(game)).clicked() {
+                if theme::tab(ui, game.name(), 22.0 * s, self.tab == Tab::Game(game), &mut pill).clicked() {
                     self.tab = Tab::Game(game);
                 }
             }
             let on_content = matches!(self.tab, Tab::Content(_));
-            if theme::tab(ui, "Content", 22.0 * s, on_content).clicked() && !on_content {
+            if theme::tab(ui, "Content", 22.0 * s, on_content, &mut pill).clicked() && !on_content {
                 self.tab = Tab::Content(Collection::Jof);
             }
-            if theme::tab(ui, "PK3s", 22.0 * s, self.tab == Tab::Pk3s).clicked() {
+            if theme::tab(ui, "PK3s", 22.0 * s, self.tab == Tab::Pk3s, &mut pill).clicked() {
                 self.tab = Tab::Pk3s;
             }
-            if theme::tab(ui, "Servers", 22.0 * s, self.tab == Tab::Servers).clicked() {
+            if theme::tab(ui, "Servers", 22.0 * s, self.tab == Tab::Servers, &mut pill).clicked() {
                 self.tab = Tab::Servers;
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -472,10 +474,10 @@ impl App {
                 ui.painter().rect_filled(line, 0.0, theme::holo(80));
                 ui.add_space(14.0 * s);
                 ui.spacing_mut().item_spacing.x = 36.0 * s;
-                if theme::tab(ui, "Settings", 17.0 * s, self.tab == Tab::Settings).clicked() {
+                if theme::tab(ui, "Settings", 17.0 * s, self.tab == Tab::Settings, &mut pill).clicked() {
                     self.tab = Tab::Settings;
                 }
-                if theme::tab(ui, "Doctor", 17.0 * s, self.tab == Tab::Doctor)
+                if theme::tab(ui, "Doctor", 17.0 * s, self.tab == Tab::Doctor, &mut pill)
                     .on_hover_text("The game won't start or freezes? Checks, fixes and Send my logs")
                     .clicked()
                 {
@@ -483,13 +485,13 @@ impl App {
                     self.doctor_reopened();
                     self.tab = Tab::Doctor;
                 }
-                if theme::tab(ui, "Tools", 17.0 * s, self.tab == Tab::Tools)
+                if theme::tab(ui, "Tools", 17.0 * s, self.tab == Tab::Tools, &mut pill)
                     .on_hover_text("SJK's folders and files, a backup, Steam's file check")
                     .clicked()
                 {
                     self.tab = Tab::Tools;
                 }
-                let chat = theme::tab(ui, "Chat", 17.0 * s, self.chat_ui.open).on_hover_text("SJK chat, in its own window");
+                let chat = theme::tab(ui, "Chat", 17.0 * s, self.chat_ui.open, &mut pill).on_hover_text("SJK chat, in its own window");
                 if self.chat_ui.unread > 0 {
                     theme::badge(ui, chat.rect.right_top() + Vec2::new(4.0, -2.0), self.chat_ui.unread);
                 }
@@ -501,6 +503,7 @@ impl App {
                 }
                 self.launcher_update(ui);
             });
+            pill.finish();
         });
         if let Some((text, bad)) = self.message.clone() {
             ui.add_space(6.0);
@@ -569,10 +572,17 @@ impl App {
         let core = self.core.clone();
         let width = (ui.available_width() * 0.52).max(420.0);
         ui.add_space(70.0 * s);
+        // A lamp hangs over the title, its light falling on it (drawn under it).
+        let lamp = ui.painter().add(egui::Shape::Noop);
+        let lamp_at = ui.cursor().min;
         ui.label(RichText::new(game.blurb()).size(15.0 * s).color(HOLO));
         // As large as fits left of the emblem (Rajdhani's letters run about half their size wide).
         let fits = ui.available_width() * 0.56 / (game.name().chars().count() as f32 * 0.5);
-        ui.label(display(game.name(), (118.0 * s).min(fits)).color(GOLD_BRIGHT));
+        let size = (118.0 * s).min(fits);
+        let title = crate::fx::decrypt(ui, game.name(), egui::FontId::new(size, egui::FontFamily::Name("display".into())), GOLD_BRIGHT);
+        let centre = egui::pos2(title.rect.center().x, lamp_at.y - 16.0 * s);
+        let shapes = crate::fx::lamp(ui.ctx(), egui::Id::new(("lamp", game.name())), centre, title.rect.width() * 0.8, title.rect.bottom() - centre.y);
+        crate::fx::set(ui.painter(), lamp, shapes);
         ui.add_space(10.0 * s);
 
         let standing = core.standing(game);
@@ -841,7 +851,11 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 18.0 * s;
                 let (action, words, also) = self.action(game);
                 let enabled = !matches!(action, Action::Wait);
-                if theme::main_button(ui, &words, Vec2::new(270.0 * s, 70.0 * s), enabled).clicked() {
+                let button = theme::main_button(ui, &words, Vec2::new(270.0 * s, 70.0 * s), enabled);
+                if phase.running() {
+                    theme::working(ui, button.rect);
+                }
+                if button.clicked() {
                     self.act(game, action);
                 }
                 if self.core.running(game) {
@@ -948,11 +962,13 @@ impl App {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 28.0;
+            let mut pill = crate::fx::Pill::begin(ui, "collections", 6.0);
             for other in COLLECTIONS {
-                if theme::tab(ui, other.name(), 19.0, other == collection).clicked() {
+                if theme::tab(ui, other.name(), 19.0, other == collection, &mut pill).clicked() {
                     self.tab = Tab::Content(other);
                 }
             }
+            pill.finish();
         });
         ui.add_space(10.0);
         ui.label(RichText::new(collection.about()).color(DIM));
@@ -1227,10 +1243,11 @@ impl App {
                 });
             });
         });
-        if inspected {
-            let rect = row.response.rect.expand2(Vec2::new(8.0, 0.0));
-            ui.painter().set(lit, egui::Shape::rect_filled(rect, 4.0, theme::gold(34)));
-        }
+        let rect = row.response.rect.expand2(Vec2::new(8.0, 0.0));
+        let strength = ui.ctx().animate_bool_with_time(egui::Id::new(("file-lit", collection as usize, asset.id)), inspected, 0.3);
+        let mut shapes = Vec::new();
+        crate::fx::lit_band(&mut shapes, rect, 4.0, crate::fx::pointer(ui.ctx()), strength);
+        crate::fx::set(ui.painter(), lit, shapes);
         changed
     }
 
@@ -1562,6 +1579,9 @@ impl App {
             theme::hint(ui, "Star a server in Servers, or in Sun JK's own browser (they share the favourites), and it shows there.");
             ui.add_space(2.0);
             ui.checkbox(&mut config.chat_at_start, "Open SJK chat with the launcher");
+            ui.add_space(2.0);
+            ui.checkbox(&mut config.effects, "Menu effects");
+            theme::hint(ui, "Sun JK's menu touches here too: lights under the pointer, a highlight sliding between tabs and rows, buttons sinking when pressed, titles appearing. Off keeps everything still.");
         });
 
         theme::section(ui, "Versions", |ui| {
