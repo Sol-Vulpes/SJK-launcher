@@ -13,7 +13,9 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 const PANEL_WIDTH: f32 = 440.0;
-const ROW_HEIGHT: f32 = 46.0;
+const ROW_HEIGHT: f32 = 48.0;
+/// The star's column at a row's left.
+const STAR_WIDTH: f32 = 34.0;
 const PICTURE: f32 = 24.0;
 
 #[derive(Default)]
@@ -142,9 +144,9 @@ impl App {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 14.0;
                 let filter = &mut self.servers_tab.filter;
-                ui.checkbox(&mut filter.empty, "Empty servers").on_hover_text("Servers without human players too");
-                ui.checkbox(&mut filter.favourites_only, "Favourites").on_hover_text("Only the servers starred here or in SJK's browser");
-                ui.checkbox(&mut filter.sjk_only, "Servers with SJK players");
+                ui.add(theme::Check::new(&mut filter.empty, "Empty servers")).on_hover_text("Servers without human players too");
+                ui.add(theme::Check::new(&mut filter.favourites_only, "Favourites")).on_hover_text("Only the servers starred here or in SJK's browser");
+                ui.add(theme::Check::new(&mut filter.sjk_only, "With SJK players"));
                 ui.add(
                     egui::TextEdit::singleline(&mut filter.query)
                         .hint_text("Search a server, a map, a mod…")
@@ -156,7 +158,23 @@ impl App {
         for note in [error, hub_note].into_iter().flatten() {
             ui.label(RichText::new(note).size(13.5).color(BAD));
         }
-        ui.add_space(6.0);
+        ui.add_space(8.0);
+        // The columns' names, laid as a row lays its cells.
+        ui.horizontal(|ui| {
+            ui.set_height(22.0);
+            ui.add_space(STAR_WIDTH);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                let wide = ui.available_width() > 860.0;
+                cell(ui, 58.0, |ui| ui.label(theme::heading("Ping")));
+                cell(ui, 92.0, |ui| ui.label(theme::heading("Players")));
+                if wide {
+                    cell(ui, 96.0, |ui| ui.label(theme::heading("Mod")));
+                }
+                cell(ui, 86.0, |ui| ui.label(theme::heading("Type")));
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| ui.label(theme::heading("Server and map")));
+            });
+        });
         theme::rule(ui);
 
         let rows = servers::rows(&list, &sjk, &favourites, &self.servers_tab.filter);
@@ -218,9 +236,9 @@ impl App {
         let mut action = whole.on_hover_cursor(egui::CursorIcon::PointingHand).clicked().then_some(RowAction::Open);
         let row = ui.horizontal(|ui| {
             ui.set_height(ROW_HEIGHT);
-            let star = RichText::new(if favourite { "★" } else { "☆" }).size(17.0).color(if favourite { GOLD_BRIGHT } else { DIM });
+            let star = RichText::new(if favourite { "★" } else { "☆" }).size(17.0).color(if favourite { GOLD_BRIGHT } else { theme::holo(120) });
             if ui
-                .add(egui::Label::new(star).sense(egui::Sense::click()))
+                .add_sized([STAR_WIDTH - 10.0, 24.0], egui::Label::new(star).sense(egui::Sense::click()))
                 .on_hover_text(if favourite { "Take it out of SJK's favourites" } else { "Add it to SJK's favourites" })
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .clicked()
@@ -234,6 +252,10 @@ impl App {
                 cell(ui, 92.0, |ui| {
                     let text = format!("{}/{}", server.humans, server.capacity);
                     let label = ui.label(strong(text, 15.0).color(if server.humans > 0 { theme::TEXT } else { DIM }));
+                    // How full it is, under the count.
+                    let bar = egui::Rect::from_min_size(label.rect.left_bottom() + Vec2::new(0.0, 3.0), Vec2::new(46.0, 3.0));
+                    let share = f32::from(server.humans) / f32::from(server.capacity.max(1));
+                    theme::meter(ui.painter(), bar, share, if share >= 0.9 { GOLD_BRIGHT } else { GOLD });
                     if server.bots() > 0 {
                         ui.label(RichText::new(format!("+{}", server.bots())).size(12.5).color(DIM)).on_hover_text("Bots");
                     }
@@ -271,7 +293,7 @@ impl App {
         pill.offer_rect(pressed.id, band, open, ui.rect_contains_pointer(rect));
         pill.offer(band, open, &pressed);
         let rule = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 1.0), rect.right_bottom());
-        ui.painter().rect_filled(rule, 0.0, theme::holo(28));
+        ui.painter().rect_filled(rule, 0.0, theme::holo(20));
         action
     }
 

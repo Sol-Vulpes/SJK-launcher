@@ -96,9 +96,7 @@ enum Card {
 fn card(ui: &mut egui::Ui, address: SocketAddr, server: Option<&crate::servers::Server>, sjk: usize, asked: bool, blocked: Option<&str>) -> Option<Card> {
     let (rect, whole) = ui.allocate_exact_size(Vec2::new(ui.available_width(), CARD_HEIGHT), Sense::click());
     let hovered = whole.hovered();
-    let fill = if hovered { theme::raised(245) } else { theme::raised(215) };
-    let stroke = egui::Stroke::new(1.0, if hovered { theme::holo(110) } else { theme::holo(45) });
-    ui.painter().rect(rect, 6.0, fill, stroke, egui::StrokeKind::Inside);
+    ui.painter().extend(theme::card(rect, theme::PLATE, hovered));
     // A soft light under the pointer, the edge glowing nearest it; a click ripples.
     let mut light = Vec::new();
     let pointer = crate::fx::pointer(ui.ctx());

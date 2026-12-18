@@ -303,13 +303,13 @@ impl eframe::App for App {
                 Tab::Pk3s => self.pk3_page(ui),
                 Tab::Servers => self.servers_page(ui),
                 Tab::Settings => {
-                    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.settings(ui));
+                    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| theme::column(ui, |ui| self.settings(ui)));
                 }
                 Tab::Doctor => {
-                    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.doctor_page(ui));
+                    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| theme::column(ui, |ui| self.doctor_page(ui)));
                 }
                 Tab::Tools => {
-                    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.tools_page(ui));
+                    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| theme::column(ui, |ui| self.tools_page(ui)));
                 }
             });
         self.advance_pending(ctx);
@@ -611,10 +611,12 @@ impl App {
         // As large as fits left of the emblem (Rajdhani's letters run about half their size wide).
         let fits = ui.available_width() * 0.56 / (game.name().chars().count() as f32 * 0.5);
         let size = (118.0 * s).min(fits);
-        let title = crate::fx::decrypt(ui, game.name(), egui::FontId::new(size, egui::FontFamily::Name("display".into())), GOLD_BRIGHT);
-        let centre = egui::pos2(title.rect.center().x, lamp_at.y - 16.0 * s);
-        let shapes = crate::fx::lamp(ui.ctx(), egui::Id::new(("lamp", game.name())), centre, title.rect.width() * 0.8, title.rect.bottom() - centre.y);
-        crate::fx::set(ui.painter(), lamp, shapes);
+        let title = crate::fx::decrypt(ui, game.name(), egui::FontId::new(size, egui::FontFamily::Name("display".into())), theme::TITLE);
+        if theme::LAMP {
+            let centre = egui::pos2(title.rect.center().x, lamp_at.y - 16.0 * s);
+            let shapes = crate::fx::lamp(ui.ctx(), egui::Id::new(("lamp", game.name())), centre, title.rect.width() * 0.8, title.rect.bottom() - centre.y);
+            crate::fx::set(ui.painter(), lamp, shapes);
+        }
         ui.add_space(10.0 * s);
 
         let standing = core.standing(game);
@@ -685,12 +687,14 @@ impl App {
             ui.add_space(18.0 * s);
             ui.label(strong("What's new", 15.0 * s).color(HOLO));
             ui.add_space(2.0);
-            ui.scope(|ui| {
-                ui.set_max_width(width);
-                for line in highlights {
-                    ui.add(egui::Label::new(RichText::new(line).size(16.0 * s)).wrap());
+            let bottom = ui.max_rect().bottom();
+            for line in highlights {
+                let galley = ui.painter().layout(line, egui::FontId::proportional(16.0 * s), theme::TEXT, width);
+                if ui.cursor().top() + galley.size().y > bottom {
+                    break;
                 }
-            });
+                ui.label(galley);
+            }
         }
     }
 
@@ -702,11 +706,13 @@ impl App {
             let config = core.config();
             (config.dev_source.clone().filter(|source| crate::dev::is_source(source)), config.dev_branch.clone())
         };
-        ui.label(strong("Developer build", 15.0 * s).color(HOLO));
         let Some(source) = source else {
-            if ui.link("Choose SJK's source folder in Settings").clicked() {
-                self.tab = Tab::Settings;
-            }
+            ui.horizontal(|ui| {
+                ui.label(strong("Developer build", 15.0 * s).color(HOLO));
+                if ui.link("Choose SJK's source folder in Settings").clicked() {
+                    self.tab = Tab::Settings;
+                }
+            });
             return;
         };
         if !self.branches_read {
@@ -718,6 +724,8 @@ impl App {
         let phase = core.build.phase();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
+            ui.label(strong("Developer build", 15.0 * s).color(HOLO));
+            ui.add_space(6.0);
             let shown = match (&branch, &current) {
                 (Some(branch), _) => branch.clone(),
                 (None, Some(current)) => format!("{current} (checked out)"),
@@ -750,9 +758,7 @@ impl App {
                 let ctx = ui.ctx().clone();
                 self.branches.refresh(source.clone(), true, move || ctx.request_repaint());
             }
-        });
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
+            ui.add_space(6.0);
             if phase.running() {
                 if ui.button("Stop build").clicked() {
                     core.build.cancel();
@@ -764,18 +770,19 @@ impl App {
             }
             match &phase {
                 Build::Idle => {}
-                Build::Preparing(text) => _ = ui.label(RichText::new(text).color(DIM)),
-                Build::Building { line, done } => _ = ui.label(RichText::new(format!("{line}   ({done} crates)")).color(DIM)),
+                Build::Preparing(text) => _ = ui.add(egui::Label::new(RichText::new(text).color(DIM)).truncate()),
+                Build::Building { line, done } => _ = ui.add(egui::Label::new(RichText::new(format!("{line}   ({done} crates)")).color(DIM)).truncate()),
                 Build::Started(text) => _ = ui.label(RichText::new(text).color(GOLD)),
-                Build::Failed(error) => {
-                    ui.add(egui::Label::new(RichText::new(error).color(BAD)).truncate());
-                }
+                Build::Failed(_) => {}
             }
             if let Some(log) = crate::config::folder().map(|folder| folder.join("logs").join("sjk-build.log"))
                 && log.is_file()
                 && ui.link("Build log").clicked()
             {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(format!("file:///{}", log.display())));
+            }
+            if let Build::Failed(error) = &phase {
+                ui.add(egui::Label::new(RichText::new(error).color(BAD)).truncate());
             }
         });
     }
@@ -1020,14 +1027,13 @@ impl App {
             _ => false,
         };
 
-        ui.add_space(12.0);
-        theme::rule(ui);
+        ui.add_space(4.0);
         // Buttons from the right first, so the status left of them gives way.
         fn status(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) -> egui::Response {
             ui.add(egui::Label::new(text).truncate())
         }
         ui.horizontal(|ui| {
-            ui.set_min_height(64.0);
+            ui.set_min_height(56.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if busy || pending_here {
                     if ui.button("Stop").clicked() {
@@ -1137,20 +1143,15 @@ impl App {
                         _ => None,
                     })
                     .max();
-                ui.add_space(10.0);
+                ui.add_space(9.0);
                 ui.horizontal(|ui| {
-                    ui.set_min_height(34.0);
+                    ui.set_min_height(46.0);
                     let mut chosen = self.selections[index].chosen(group);
-                    if ui.add_enabled(fetchable, egui::Checkbox::without_text(&mut chosen)).changed() {
+                    if ui.add_enabled(fetchable, theme::Check::bare(&mut chosen)).changed() {
                         self.selections[index].toggle(&snapshot.manifest, group.id);
                         changed = true;
                     }
-                    ui.label(display(&group.name, 21.0));
-                    ui.label(RichText::new(group.kind.label()).color(DIM));
-                    if let Some(level @ (Level::Danger | Level::Warning)) = worst {
-                        let (text, colour) = level_badge(level);
-                        ui.label(RichText::new(text).color(colour)).on_hover_text("Open the files to see which");
-                    }
+                    ui.add_space(4.0);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let toggle = if open { "Hide files".to_owned() } else { format!("Show {total} files") };
                         if ui.link(toggle).clicked() {
@@ -1162,14 +1163,24 @@ impl App {
                         }
                         let size = human_size(group.assets.iter().map(|asset| asset.size).sum());
                         ui.label(RichText::new(format!("{here} of {total} here · {wanted} chosen · {size}")).color(DIM));
+                        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            ui.horizontal(|ui| {
+                                ui.set_min_height(26.0);
+                                ui.label(display(&group.name, 21.0));
+                                let kind = group.kind.label();
+                                pk3_tab::chip(ui, kind, if kind.eq_ignore_ascii_case("required") { GOLD } else { DIM });
+                                if let Some(level @ (Level::Danger | Level::Warning)) = worst {
+                                    let (text, colour) = level_badge(level);
+                                    ui.label(RichText::new(text).color(colour)).on_hover_text("Open the files to see which");
+                                }
+                            });
+                            if !group.description.is_empty() {
+                                ui.add(egui::Label::new(RichText::new(&group.description).size(13.5).color(DIM)).truncate());
+                            }
+                        });
                     });
                 });
-                if !group.description.is_empty() {
-                    ui.horizontal(|ui| {
-                        ui.add_space(FILE_INDENT);
-                        ui.label(RichText::new(&group.description).color(DIM));
-                    });
-                }
                 if open {
                     ui.add_space(4.0);
                     for (asset_index, asset) in group.assets.iter().enumerate() {
@@ -1177,8 +1188,9 @@ impl App {
                         changed |= self.file_row(ui, collection, group, asset, state);
                     }
                 }
-                ui.add_space(10.0);
-                theme::rule(ui);
+                ui.add_space(9.0);
+                let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+                ui.painter().rect_filled(line, 0.0, theme::holo(24));
             }
         });
         if changed {
@@ -1197,10 +1209,11 @@ impl App {
         let mut wants = selection.wants(group, asset);
         let mut changed = false;
         ui.add_space(8.0);
-        egui::Frame::NONE.fill(theme::RAISED).inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
+        let ground = ui.painter().add(egui::Shape::Noop);
+        let shown = egui::Frame::NONE.inner_margin(egui::Margin::symmetric(16, 12)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.set_min_height(40.0);
-                if ui.checkbox(&mut wants, "").changed() {
+                if ui.add(theme::Check::bare(&mut wants)).changed() {
                     selection.toggle_file(group, asset);
                     changed = true;
                 }
@@ -1222,6 +1235,7 @@ impl App {
                 });
             });
         });
+        crate::fx::set(ui.painter(), ground, theme::card(shown.response.rect, theme::CARD, wants));
         changed
     }
 
@@ -1236,7 +1250,7 @@ impl App {
             ui.set_min_height(30.0);
             ui.add_space(FILE_INDENT);
             let mut wants = self.selections[index].wants(group, asset);
-            if ui.add_enabled(state != AssetState::NotForSjk, egui::Checkbox::without_text(&mut wants)).changed() {
+            if ui.add_enabled(state != AssetState::NotForSjk, theme::Check::bare(&mut wants)).changed() {
                 self.selections[index].toggle_file(group, asset);
                 changed = true;
             }
@@ -1584,64 +1598,67 @@ impl App {
         let before = config.clone();
 
         theme::section(ui, "Launcher", |ui| {
-            if ui.checkbox(&mut config.auto_start, "Start with my computer, in the tray").changed()
+            if theme::toggle(ui, &mut config.auto_start, "Start with my computer", "Hidden in the tray, a click from playing.")
                 && let Err(error) = system::set_autostart(config.auto_start)
             {
                 self.say(format!("Start with the computer: {error}"), true);
                 config.auto_start = !config.auto_start;
             }
-            ui.checkbox(&mut config.close_to_tray, "Closing the window keeps the launcher in the tray");
-            ui.checkbox(&mut config.auto_update, "Install new versions by themselves, the launcher's too (when the game is closed)");
-            ui.horizontal(|ui| {
-                ui.label("Check for new versions every");
+            theme::toggle(ui, &mut config.close_to_tray, "Keep the launcher in the tray", "Closing the window hides it there instead of quitting.");
+            theme::toggle(ui, &mut config.auto_update, "Install new versions by themselves", "The games' and the launcher's own, while no game runs.");
+            theme::setting(ui, "Check for new versions every", "", |ui| {
                 ui.add(egui::DragValue::new(&mut config.check_hours).range(1..=48).suffix(" h"));
             });
         });
 
         theme::section(ui, "Layout", |ui| {
-            ui.horizontal(|ui| {
-                ui.label("Open on");
+            theme::setting(ui, "Open on", "The page the window shows when it opens.", |ui| {
                 egui::ComboBox::from_id_salt("start-page").selected_text(config.start_page.label()).width(220.0).show_ui(ui, |ui| {
                     for page in StartPage::choices() {
                         ui.selectable_value(&mut config.start_page, page, page.label());
                     }
                 });
             });
-            ui.checkbox(&mut config.favourites_beside, "My favourite servers beside the game pages, each a click from Join");
-            theme::hint(ui, "Star a server in Servers, or in Sun JK's own browser (they share the favourites), and it shows there.");
-            ui.add_space(2.0);
-            ui.checkbox(&mut config.chat_at_start, "Open SJK chat with the launcher");
-            ui.add_space(2.0);
-            ui.checkbox(&mut config.effects, "Menu effects");
-            theme::hint(ui, "Sun JK's menu touches here too: lights under the pointer, a highlight sliding between tabs and rows, buttons sinking when pressed, titles appearing. Off keeps everything still.");
+            theme::toggle(
+                ui,
+                &mut config.favourites_beside,
+                "Favourite servers beside the game pages",
+                "Each a click from Join. Star a server in Servers, or in Sun JK's own browser (they share the favourites), and it shows there.",
+            );
+            theme::toggle(ui, &mut config.chat_at_start, "Open SJK chat with the launcher", "");
+            theme::toggle(
+                ui,
+                &mut config.effects,
+                "Menu effects",
+                "Sun JK's menu touches here too: lights under the pointer, a highlight sliding between tabs and rows, buttons sinking when pressed, titles appearing. Off keeps everything still.",
+            );
         });
 
         theme::section(ui, "Versions", |ui| {
             for game in GAMES {
                 let mut on = config.prereleases(game);
-                if ui.checkbox(&mut on, format!("Offer {} pre-releases", game.name())).changed() {
+                if theme::toggle(ui, &mut on, &format!("Offer {} pre-releases", game.name()), "") {
                     config.prereleases.insert(game, on);
                 }
             }
         });
 
         theme::section(ui, "Sith cloud", |ui| {
-            ui.horizontal(|ui| {
-                ui.label("Server");
-                ui.add(
-                    egui::TextEdit::singleline(&mut config.sith_url)
-                        .hint_text("the one the SJK hub names")
-                        .desired_width(360.0)
-                        .margin(Vec2::new(10.0, 8.0)),
-                );
+            theme::setting(ui, "Server", "Empty: the one the SJK hub names.", |ui| {
                 if ui.add_enabled(!config.sith_url.is_empty(), egui::Button::new("Default")).clicked() {
                     config.sith_url.clear();
                 }
+                ui.add(
+                    egui::TextEdit::singleline(&mut config.sith_url)
+                        .hint_text("the one the SJK hub names")
+                        .desired_width(320.0)
+                        .margin(Vec2::new(10.0, 8.0)),
+                );
             });
         });
 
         theme::section(ui, "Developer", |ui| {
-            if ui.checkbox(&mut config.dev_mode, "Developer mode: build Sun JK from its source and play that build").changed()
+            if theme::toggle(ui, &mut config.dev_mode, "Developer mode", "Build Sun JK from its source and play that build.")
                 && config.dev_mode
                 && config.dev_source.as_deref().is_none_or(|source| !crate::dev::is_source(source))
             {

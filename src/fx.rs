@@ -18,7 +18,7 @@
 //! - [`lamp`]: a white-hot line over a title and a cone of gold falling from it (1).
 
 use crate::theme::{GOLD, GOLD_BRIGHT, HOLO};
-use eframe::egui::{self, Color32, Context, FontId, Id, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, Color32, Context, FontId, Id, Mesh, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static ON: AtomicBool = AtomicBool::new(true);
@@ -70,29 +70,40 @@ fn ease_out(t: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
 
-/// Points round a rounded rectangle, clockwise from the top left corner's start,
-/// each with its outward normal and its share of the way round; straight edges are
-/// cut into short pieces so colours can change along them.
-fn outline(rect: Rect, radius: f32) -> Vec<(Pos2, Vec2, f32)> {
-    let radius = radius.min(rect.width() / 2.0).min(rect.height() / 2.0).max(0.0);
+/// Points round a plate in the look's cut (`look::corners`: rounded, or two corners
+/// cut on the diagonal), clockwise from the top left corner's start, each with its
+/// outward normal and its share of the way round; straight edges are cut into short
+/// pieces so colours can change along them.
+pub fn outline(rect: Rect, radius: f32) -> Vec<(Pos2, Vec2, f32)> {
+    use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+    let limit = (rect.width() / 2.0).min(rect.height() / 2.0).max(0.0);
+    let [top_left, top_right, bottom_right, bottom_left] = crate::look::corners(radius).map(|corner| corner.clamp(0.0, limit));
     let corners = [
-        (Pos2::new(rect.left() + radius, rect.top() + radius), std::f32::consts::PI),
-        (Pos2::new(rect.right() - radius, rect.top() + radius), 1.5 * std::f32::consts::PI),
-        (Pos2::new(rect.right() - radius, rect.bottom() - radius), 0.0),
-        (Pos2::new(rect.left() + radius, rect.bottom() - radius), 0.5 * std::f32::consts::PI),
+        (Pos2::new(rect.left() + top_left, rect.top() + top_left), PI, top_left),
+        (Pos2::new(rect.right() - top_right, rect.top() + top_right), 1.5 * PI, top_right),
+        (Pos2::new(rect.right() - bottom_right, rect.bottom() - bottom_right), 0.0, bottom_right),
+        (Pos2::new(rect.left() + bottom_left, rect.bottom() - bottom_left), 0.5 * PI, bottom_left),
     ];
+    let steps = crate::look::CORNER_STEPS.max(1);
+    let towards = |angle: f32| Vec2::new(angle.cos(), angle.sin());
     let mut points: Vec<(Pos2, Vec2)> = Vec::new();
-    for (index, (centre, start)) in corners.iter().enumerate() {
-        for step in 0..=6 {
-            let angle = start + step as f32 / 6.0 * std::f32::consts::FRAC_PI_2;
-            let normal = Vec2::new(angle.cos(), angle.sin());
-            points.push((*centre + normal * radius, normal));
+    for (index, &(centre, start, radius)) in corners.iter().enumerate() {
+        if radius <= 0.0 {
+            // A square corner: one point, looking out along its diagonal.
+            points.push((centre, towards(start + FRAC_PI_4)));
+        } else {
+            for step in 0..=steps {
+                let angle = start + step as f32 / steps as f32 * FRAC_PI_2;
+                // A cut corner's two ends both look out across the cut.
+                let normal = if steps == 1 { towards(start + FRAC_PI_4) } else { towards(angle) };
+                points.push((centre + towards(angle) * radius, normal));
+            }
         }
         // The straight edge to the next corner.
-        let (next, next_start) = corners[(index + 1) % 4];
-        let from = *centre + Vec2::new((start + std::f32::consts::FRAC_PI_2).cos(), (start + std::f32::consts::FRAC_PI_2).sin()) * radius;
-        let to = next + Vec2::new(next_start.cos(), next_start.sin()) * radius;
-        let normal = Vec2::new((start + std::f32::consts::FRAC_PI_2).cos(), (start + std::f32::consts::FRAC_PI_2).sin());
+        let (next, next_start, next_radius) = corners[(index + 1) % 4];
+        let normal = towards(start + FRAC_PI_2);
+        let from = centre + normal * radius;
+        let to = next + towards(next_start) * next_radius;
         let pieces = ((to - from).length() / 14.0).ceil() as usize;
         for piece in 1..pieces {
             points.push((from + (to - from) * (piece as f32 / pieces as f32), normal));
@@ -105,6 +116,12 @@ fn outline(rect: Rect, radius: f32) -> Vec<(Pos2, Vec2, f32)> {
         total += (points[(index + 1) % points.len()].0 - points[index].0).length();
     }
     points.into_iter().zip(along).map(|((point, normal), along)| (point, normal, along / total.max(1.0))).collect()
+}
+
+/// A soft light just outside a plate, `spread` wide, as if the plate shone on the
+/// ground round it. Drawn before the plate, which covers its inner half.
+pub fn halo(rect: Rect, radius: f32, spread: f32, colour: Color32) -> Shape {
+    ribbon(&outline(rect, radius), spread, |_, _| colour)
 }
 
 /// A lit line along an outline: a thin core in each point's colour, glowing `glow`
@@ -192,8 +209,7 @@ pub fn lit_band(shapes: &mut Vec<Shape>, rect: Rect, radius: f32, pointer: Optio
     if strength <= 0.0 {
         return;
     }
-    shapes.push(Shape::rect_filled(rect, radius, alpha(mix(HOLO, GOLD, 0.7), 0.13 * strength)));
-    shapes.push(Shape::rect_stroke(rect, radius, Stroke::new(1.0, alpha(GOLD, 0.42 * strength)), StrokeKind::Inside));
+    shapes.push(crate::theme::plate(rect, radius, alpha(mix(HOLO, GOLD, 0.7), 0.13 * strength), Stroke::new(1.0, alpha(GOLD, 0.42 * strength))));
     spotlight(shapes, rect, pointer, strength);
     glow_edge(shapes, rect, radius, pointer, strength);
 }
@@ -286,7 +302,7 @@ impl Press {
     pub fn ripple(&self, painter: &Painter, rect: Rect, radius: f32, flash: bool) {
         let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
         if flash && self.flash > 0.0 {
-            painter.rect_filled(rect, radius, alpha(GOLD, self.flash * 0.22));
+            painter.add(crate::theme::plate(rect, radius, alpha(GOLD, self.flash * 0.22), Stroke::NONE));
         }
         let Some((spread, at)) = self.ripple else { return };
         let far = [rect.left_top(), rect.right_top(), rect.left_bottom(), rect.right_bottom()]
@@ -432,7 +448,7 @@ fn pill_look(shapes: &mut Vec<Shape>, rect: Rect, radius: f32, pointer: Option<P
     let radius = radius.min(rect.height() / 2.0);
     // The glass, as two halves: rounded rects can't take a gradient, so the gradient
     // is laid over a rounded fill.
-    shapes.push(Shape::rect_filled(rect, radius, alpha(HOLO, 0.07 * strength)));
+    shapes.push(crate::theme::plate(rect, radius, alpha(HOLO, 0.07 * strength), Stroke::new(1.0, alpha(Color32::WHITE, 0.16 * strength))));
     let mut glass = Mesh::default();
     let inner = rect.shrink2(Vec2::new(radius * 0.5, 0.0));
     glass.colored_vertex(inner.left_top(), alpha(Color32::WHITE, 0.07 * strength));
@@ -442,7 +458,6 @@ fn pill_look(shapes: &mut Vec<Shape>, rect: Rect, radius: f32, pointer: Option<P
     glass.add_triangle(0, 1, 2);
     glass.add_triangle(0, 2, 3);
     shapes.push(Shape::mesh(glass));
-    shapes.push(Shape::rect_stroke(rect, radius, Stroke::new(1.0, alpha(Color32::WHITE, 0.16 * strength)), StrokeKind::Inside));
     let glint = rect.top() + 1.5;
     shapes.push(Shape::line_segment(
         [Pos2::new(rect.left() + radius, glint), Pos2::new(rect.right() - radius, glint)],
@@ -503,7 +518,7 @@ pub fn shimmer(painter: &Painter, id: Id, rect: Rect, hovered: bool) {
 /// along a quarter of the edge. Off: the edge in gold, still.
 pub fn moving_border(painter: &Painter, rect: Rect, radius: f32) {
     if !enabled() {
-        painter.rect_stroke(rect, radius, Stroke::new(1.5, GOLD), StrokeKind::Inside);
+        painter.add(crate::theme::plate(rect, radius, Color32::TRANSPARENT, Stroke::new(1.5, GOLD)));
         return;
     }
     let ctx = painter.ctx();

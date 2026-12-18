@@ -392,7 +392,7 @@ impl App {
             ui.set_height(ROW_HEIGHT);
             let mut ticked = self.pk3.ticked.contains(&pk3.path);
             let tick = ui
-                .add_enabled(!pk3.owner.protected(), egui::Checkbox::without_text(&mut ticked))
+                .add_enabled(!pk3.owner.protected(), theme::Check::bare(&mut ticked))
                 .on_disabled_hover_text(format!("{}: it stays", pk3.owner.label()));
             if tick.changed() {
                 if ticked {
@@ -928,7 +928,7 @@ impl App {
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             if editable {
                                 let mut ticked = self.pk3.marked.contains(name);
-                                if ui.checkbox(&mut ticked, "").changed() {
+                                if ui.add(theme::Check::bare(&mut ticked)).changed() {
                                     if ticked {
                                         self.pk3.marked.insert(name.clone());
                                     } else {
@@ -956,7 +956,7 @@ pub(super) fn chip(ui: &mut egui::Ui, text: &str, colour: Color32) -> egui::Resp
     let size = galley.size() + Vec2::new(12.0, 4.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
     let painter = ui.painter();
-    painter.rect_stroke(rect, 3.0, egui::Stroke::new(1.0, colour.gamma_multiply(0.6)), egui::StrokeKind::Inside);
+    painter.rect(rect, theme::CONTROL_RADIUS.min(4), colour.gamma_multiply(0.09), egui::Stroke::new(1.0, colour.gamma_multiply(0.5)), egui::StrokeKind::Inside);
     painter.galley(rect.center() - galley.size() / 2.0, galley, colour);
     response
 }

@@ -48,7 +48,7 @@ A small launcher for Jedi Academy that installs, updates and starts
   (`master.jkhub.org`, `master.ouned.de`) and asked with SJK's own `sjk-network` crate:
   name, map, game type, mod, human players/slots (bots as `+n`) and ping, the most
   human players first. Empty servers are hidden unless *Empty servers* is ticked;
-  *Servers with SJK players* and *Favourites* narrow the list, and the search finds a
+  *With SJK players* and *Favourites* narrow the list, and the search finds a
   name, map, mod or address. The star shares SJK's favourites
   (`GameData/SJK/favorites.json`, read and written as SJK's browser does). Click a
   server for its players (`getstatus`): SJK players carry their tick, emoji and
@@ -72,7 +72,10 @@ A small launcher for Jedi Academy that installs, updates and starts
   (an ember-brown ground, amber line-work, sun gold for the chosen and the main
   action, a warm white for text), and its game pages a sun rising behind the emblem,
   its rays across the sky and its light pooling on a gold horizon. Other pages keep a
-  quieter sky with the sun's glow in a corner. The JoF Launcher keeps its green.
+  quieter sky with the sun's glow in a corner. A look is one file (`src/look/sun.rs`:
+  its colours, its corners, its backdrop); the JoF Launcher has its own (below).
+- **Settings** read as rows: what a setting does and a line about it on the left, its
+  switch or menu on the right. Settings, Tools and Doctor keep to a centred column.
 - **Menu effects** (Settings > Layout, on by default): Sun JK's menu touches
   (`src/fx.rs`, after SJK's `docs/sjk-ui.md` "Effects"). The chosen tab, row or file
   stands on a lit band (a gold wash in a faint gold edge, never a bar at its side);
@@ -165,9 +168,20 @@ the platform config folder (`%APPDATA%\SJK\Launcher\config\launcher.json` on Win
 
 The same launcher for the Jedi of Freedom clan, built with `--features jof`
 (`src/brand.rs`): the clan's green J o F (drawn from its shapes by
-`python scripts/jof_art.py assets/jof`), a green look, JoF EternalJK first, and its own
-settings folder (`%APPDATA%\SJK\JoF Launcher`), tray entry and autostart, so both can be
+`python scripts/jof_art.py assets/jof`), JoF EternalJK first, and its own settings
+folder (`%APPDATA%\SJK\JoF Launcher`), tray entry and autostart, so both can be
 installed side by side. It packs as `jof-launcher-<os>-<arch>`.
+
+It has a look of its own (`src/look/jof.rs`): the clan board's graphite ground and cool
+grey text, the logo's green for what is chosen and the one main action, the J o F
+standing in its own green light with shafts of it crossing the window on the logo's
+diagonal, and corners cut on that diagonal instead of rounded (the chosen tab is a
+filled green plate).
+
+Its own repository, [JediofFreedom/JoF_Launcher](https://github.com/JediofFreedom/JoF_Launcher),
+holds the JoF Launcher alone. It is written from this one, never edited there:
+`python scripts/export_jof.py <its checkout>` copies the shared code and lays the
+files of `jof-repo/` over it (its brand, build scripts, workflow and README).
 
 ## Build
 

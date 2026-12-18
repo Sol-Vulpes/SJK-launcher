@@ -16,7 +16,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-pub const REPOSITORY: &str = "Sol-Vulpes/sjk-launcher";
+pub use crate::brand::REPOSITORY;
 /// Given to the new launcher after an update, so it waits for the old one to quit.
 pub const UPDATED: &str = "--updated";
 

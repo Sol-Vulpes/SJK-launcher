@@ -18,6 +18,8 @@ mod chosen {
     pub const GAMES: [Game; 2] = [Game::Sjk, Game::Jof];
     pub const EMBLEM: &[u8] = include_bytes!("../assets/sjk-logo-512.png");
     pub const ICON: &[u8] = include_bytes!("../assets/launcher-icon.png");
+    /// The GitHub repository whose releases this launcher updates itself from.
+    pub const REPOSITORY: &str = "Sol-Vulpes/sjk-launcher";
 }
 
 #[cfg(feature = "jof")]
@@ -30,6 +32,7 @@ mod chosen {
     pub const GAMES: [Game; 2] = [Game::Jof, Game::Sjk];
     pub const EMBLEM: &[u8] = include_bytes!("../assets/jof/jof-emblem-512.png");
     pub const ICON: &[u8] = include_bytes!("../assets/jof/launcher-icon.png");
+    pub const REPOSITORY: &str = "Sol-Vulpes/sjk-launcher";
 }
 
 pub use chosen::*;

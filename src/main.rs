@@ -19,6 +19,8 @@ mod games;
 mod github;
 mod install;
 mod instance;
+mod look;
+mod paint;
 mod pk3s;
 mod pk3scan;
 mod scans;
