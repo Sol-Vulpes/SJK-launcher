@@ -11,6 +11,14 @@ pub enum Game {
     Jof,
 }
 
+/// A place of a game's community, offered on its page: the button's words, where it
+/// leads, and a line on what it is for.
+pub struct Link {
+    pub label: &'static str,
+    pub url: &'static str,
+    pub about: &'static str,
+}
+
 /// In the launchers' order: Sun JK first, in both.
 pub const GAMES: [Game; 2] = [Game::Sjk, Game::Jof];
 
@@ -29,25 +37,17 @@ impl Game {
         }
     }
 
-    /// The short name its community goes by.
-    pub fn short(self) -> &'static str {
-        match self {
-            Self::Sjk => "SJK",
-            Self::Jof => "JoF",
-        }
-    }
-
     /// Still in beta: its page says so, and where to report what goes wrong.
     pub fn beta(self) -> bool {
         self == Self::Sjk
     }
 
-    /// The game's Discord, where its players report bugs and bring ideas (SJK's
-    /// permanent invite, the one the game's own notice gives).
-    pub fn discord(self) -> Option<&'static str> {
+    /// Where the game's players meet: SJK's Discord (its permanent invite, the one the
+    /// game's own notice gives), where bugs and ideas go; the JoF clan's forums.
+    pub fn links(self) -> &'static [Link] {
         match self {
-            Self::Sjk => Some("https://discord.gg/dGBdMygvJw"),
-            Self::Jof => None,
+            Self::Sjk => &[Link { label: "Join the SJK Discord", url: "https://discord.gg/dGBdMygvJw", about: "Report bugs and bring your ideas there." }],
+            Self::Jof => &[Link { label: "JoF forums", url: "https://jof.invisionzone.com/", about: "The Jedi of Freedom clan's board." }],
         }
     }
 

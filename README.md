@@ -10,7 +10,9 @@ A small launcher for Jedi Academy that installs, updates and starts
   Sun JK comes first in both launchers. Each page shows its game's logo (Sun JK's
   starburst; EternalJK's JK, from JoF EternalJK's own icon, with the clan's J o F
   beside it). Sun JK's page says it is in **Beta** and has **Join the SJK Discord**,
-  where bugs and ideas go.
+  where bugs and ideas go; JoF EternalJK's has **JoF forums**. Under each page, JoF
+  content and the Sith cloud say how many files and how much is still to download;
+  the pointer over one lists what is missing, group by group, and a click opens it.
 - **JoF content:** JoF's maps, skins, hilts and packs from JoF Cloud (then jofhub.eu),
   using SJK's own `sjk-jof-content` crate. Files go in `GameData/SJK/jof`, the same
   folder SJK's JoF content card uses; SJK loads them with *Use JoF content* on. Files

@@ -692,14 +692,14 @@ impl App {
                 core.check(game);
             }
         });
-        if let Some(discord) = game.discord() {
-            ui.add_space(12.0 * s);
+        for (index, link) in game.links().iter().enumerate() {
+            ui.add_space(if index == 0 { 12.0 * s } else { 4.0 * s });
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0 * s;
-                if ui.button(format!("Join the {} Discord", game.short())).on_hover_text(discord).clicked() {
-                    ui.ctx().open_url(egui::OpenUrl::new_tab(discord));
+                if ui.button(link.label).on_hover_text(link.url).clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(link.url));
                 }
-                ui.label(RichText::new("Report bugs and bring your ideas there.").size(15.0 * s).color(DIM));
+                ui.label(RichText::new(link.about).size(15.0 * s).color(DIM));
             });
         }
 
@@ -909,7 +909,25 @@ impl App {
                     })
                     .response
                     .interact(egui::Sense::click())
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    // What is missing, a group a line (read only while the pointer is there).
+                    .on_hover_ui(|ui| {
+                        let missing = self.content_missing(collection);
+                        if missing.is_empty() {
+                            ui.label("Open its page to choose what to have");
+                            return;
+                        }
+                        ui.label(strong("Missing", 13.5).color(HOLO));
+                        egui::Grid::new("missing").num_columns(2).spacing([22.0, 4.0]).show(ui, |ui| {
+                            for (group, files, bytes) in missing {
+                                ui.label(group);
+                                let files = if files == 1 { "1 file".to_owned() } else { format!("{files} files") };
+                                ui.label(RichText::new(format!("{files} · {}", human_size(bytes))).color(DIM));
+                                ui.end_row();
+                            }
+                        });
+                        ui.label(RichText::new("Click to choose and download").color(DIM));
+                    });
                 if response.clicked() {
                     self.tab = Tab::Content(collection);
                 }
@@ -987,13 +1005,37 @@ impl App {
             return ("Nothing published yet".to_owned(), 0.0);
         }
         let text = if !plan.downloads.is_empty() {
-            format!("{} to download", human_size(plan.download_bytes))
+            let files = plan.downloads.len();
+            format!("{files} file{} · {} to download", if files == 1 { "" } else { "s" }, human_size(plan.download_bytes))
         } else if !plan.removals.is_empty() {
             format!("{} to remove", human_size(plan.removal_bytes))
         } else {
             "Up to date".to_owned()
         };
         (text, fraction)
+    }
+
+    /// What a collection still misses of what is chosen, a group a line: its name, how
+    /// many of its files, their size.
+    fn content_missing(&self, collection: Collection) -> Vec<(String, usize, u64)> {
+        let index = collection as usize;
+        let Some(snapshot) = self.content[index].progress().snapshot else { return Vec::new() };
+        let selection = &self.selections[index];
+        let mut groups = Vec::new();
+        for (group_index, group) in snapshot.manifest.groups.iter().enumerate() {
+            let (mut files, mut bytes) = (0_usize, 0_u64);
+            for (asset_index, asset) in group.assets.iter().enumerate() {
+                let state = snapshot.state(group_index, asset_index);
+                if state != AssetState::NotForSjk && selection.wants(group, asset) && !state.present() {
+                    files += 1;
+                    bytes += asset.size;
+                }
+            }
+            if files > 0 {
+                groups.push((group.name.clone(), files, bytes));
+            }
+        }
+        groups
     }
 
     fn game_data_row(&mut self, ui: &mut egui::Ui) {

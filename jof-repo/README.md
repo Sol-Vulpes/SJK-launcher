@@ -9,7 +9,9 @@ skins and packs.
   GitHub. Install, update or switch to any listed release, then press the green
   button. Archives are checked against GitHub's SHA-256 before they are extracted
   into `GameData`. Sun JK is in beta: its page says so and has **Join the SJK
-  Discord**, where bugs and ideas go.
+  Discord**, where bugs and ideas go; JoF EternalJK's has **JoF forums**. Under each
+  page, JoF content and the Sith cloud say how many files are still to download; the
+  pointer over one lists what is missing, group by group.
 - **JoF content:** JoF's maps, skins, hilts and packs from JoF Cloud (then jofhub.eu).
   Pick the groups you want; files go in `GameData/SJK/jof`, the folder Sun JK's own JoF
   content card uses. Files already in `GameData/base` are recognised and not fetched
