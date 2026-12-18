@@ -7,7 +7,7 @@ nothing of the SJK Launcher's.
 What it does, in the checkout given:
   - removes every tracked file but `.git` (so a file dropped here is dropped there),
   - copies this repository's tracked files, leaving out the SJK Launcher's own (its
-    logo and icon, its look, the Sith cloud server, the scripts that make them),
+    icon, its look, the Sith cloud server, the scripts that make them),
   - puts the JoF look at `src/look.rs` (here it is `src/look/jof.rs`),
   - lays `jof-repo/` over it (brand, build scripts, workflow, README, licence),
   - writes `Cargo.toml` as a single `jof-launcher` package without the `jof` feature,
@@ -34,7 +34,6 @@ LEFT_OUT = (
     "jof-repo/",
     "src/look/",
     "src/look.rs",
-    "assets/sjk-logo-512.png",
     "assets/launcher-icon.ico",
     "assets/launcher-icon.png",
     "scripts/build_extras.py",

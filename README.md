@@ -7,6 +7,10 @@ A small launcher for Jedi Academy that installs, updates and starts
 - **Games:** each card shows the version you play and the newest release on GitHub.
   Install, update or switch to any listed release, then hit the big **PLAY**. Archives
   are checked against GitHub's SHA-256 before they're extracted into `GameData`.
+  Sun JK comes first in both launchers. Each page shows its game's logo (Sun JK's
+  starburst; EternalJK's JK, from JoF EternalJK's own icon, with the clan's J o F
+  beside it). Sun JK's page says it is in **Beta** and has **Join the SJK Discord**,
+  where bugs and ideas go.
 - **JoF content:** JoF's maps, skins, hilts and packs from JoF Cloud (then jofhub.eu),
   using SJK's own `sjk-jof-content` crate. Files go in `GameData/SJK/jof`, the same
   folder SJK's JoF content card uses; SJK loads them with *Use JoF content* on. Files
@@ -168,15 +172,15 @@ the platform config folder (`%APPDATA%\SJK\Launcher\config\launcher.json` on Win
 
 The same launcher for the Jedi of Freedom clan, built with `--features jof`
 (`src/brand.rs`): the clan's green J o F (drawn from its shapes by
-`python scripts/jof_art.py assets/jof`), JoF EternalJK first, and its own settings
+`python scripts/jof_art.py assets/jof`) beside every game's logo, and its own settings
 folder (`%APPDATA%\SJK\JoF Launcher`), tray entry and autostart, so both can be
 installed side by side. It packs as `jof-launcher-<os>-<arch>`.
 
 It has a look of its own (`src/look/jof.rs`): the clan board's graphite ground and cool
-grey text, the logo's green for what is chosen and the one main action, the J o F
-standing in its own green light with shafts of it crossing the window on the logo's
-diagonal, and corners cut on that diagonal instead of rounded (the chosen tab is a
-filled green plate).
+grey text, the logo's green for what is chosen and the one main action, each game's
+logo standing in a light of its own (Sun JK's gold, the clan's green) with green
+shafts crossing the window on the J o F's diagonal, and corners cut on that diagonal
+instead of rounded (the chosen tab is a filled green plate).
 
 Its own repository, [JediofFreedom/JoF_Launcher](https://github.com/JediofFreedom/JoF_Launcher),
 holds the JoF Launcher alone. It is written from this one, never edited there:

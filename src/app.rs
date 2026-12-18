@@ -48,7 +48,7 @@ pub struct App {
     core: Core,
     tray: Option<Tray>,
     tab: Tab,
-    emblem: Option<egui::TextureHandle>,
+    emblems: theme::Emblems,
     /// The release picked in each game's list, by tag; `None` is the newest.
     picked: [Option<String>; 2],
     /// Start the game once its install finishes ("Update and play").
@@ -112,7 +112,7 @@ impl App {
                 StartPage::Sjk => Tab::Game(Game::Sjk),
                 StartPage::Last => Tab::Game(GAMES[0]),
             },
-            emblem: theme::emblem(&cc.egui_ctx),
+            emblems: theme::Emblems::load(&cc.egui_ctx),
             picked: [None, None],
             play_after: [false, false],
             message: None,
@@ -269,11 +269,14 @@ impl eframe::App for App {
         let screen = ctx.screen_rect();
         let s = scale(ctx);
         let beside = self.favourites_beside();
+        let stage = match self.tab {
+            Tab::Game(game) => Some(self.emblems.stage(game)),
+            _ => None,
+        };
         theme::backdrop(
             &ctx.layer_painter(egui::LayerId::background()),
             screen,
-            on_game,
-            if on_game { self.emblem.as_ref() } else { None },
+            stage,
             if beside.is_some() { favourites_panel::WIDTH * s } else { 0.0 },
         );
         let clear = egui::Frame::NONE;
@@ -607,7 +610,13 @@ impl App {
         // A lamp hangs over the title, its light falling on it (drawn under it).
         let lamp = ui.painter().add(egui::Shape::Noop);
         let lamp_at = ui.cursor().min;
-        ui.label(RichText::new(game.blurb()).size(15.0 * s).color(HOLO));
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0 * s;
+            ui.label(RichText::new(game.blurb()).size(15.0 * s).color(HOLO));
+            if game.beta() {
+                theme::tag(ui, "Beta", theme::SUN, 12.5 * s).on_hover_text(format!("{} is still in beta: expect rough edges, and tell us about them.", game.name()));
+            }
+        });
         // As large as fits left of the emblem (Rajdhani's letters run about half their size wide).
         let fits = ui.available_width() * 0.56 / (game.name().chars().count() as f32 * 0.5);
         let size = (118.0 * s).min(fits);
@@ -621,7 +630,9 @@ impl App {
 
         let standing = core.standing(game);
         let latest = core.latest(game);
-        ui.horizontal(|ui| {
+        // Wrapped at the words' column, so a long line never runs under the logo.
+        ui.horizontal_wrapped(|ui| {
+            ui.set_max_width(width);
             ui.spacing_mut().item_spacing.x = 8.0;
             let version = |ui: &mut egui::Ui, label: &str, value: String, colour: Color32| {
                 ui.label(RichText::new(label).size(17.0 * s).color(DIM));
@@ -681,6 +692,16 @@ impl App {
                 core.check(game);
             }
         });
+        if let Some(discord) = game.discord() {
+            ui.add_space(12.0 * s);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0 * s;
+                if ui.button(format!("Join the {} Discord", game.short())).on_hover_text(discord).clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(discord));
+                }
+                ui.label(RichText::new("Report bugs and bring your ideas there.").size(15.0 * s).color(DIM));
+            });
+        }
 
         let highlights = self.picked_release(game).map(|release| release.highlights(4)).unwrap_or_default();
         if !highlights.is_empty() {
@@ -688,12 +709,19 @@ impl App {
             ui.label(strong("What's new", 15.0 * s).color(HOLO));
             ui.add_space(2.0);
             let bottom = ui.max_rect().bottom();
+            // Each change behind a small mark in the look's gold.
+            let font = egui::FontId::proportional(16.0 * s);
+            let row = ui.fonts(|fonts| fonts.row_height(&font));
+            let indent = 18.0 * s;
             for line in highlights {
-                let galley = ui.painter().layout(line, egui::FontId::proportional(16.0 * s), theme::TEXT, width);
+                let galley = ui.painter().layout(line, font.clone(), theme::TEXT, width - indent);
                 if ui.cursor().top() + galley.size().y > bottom {
                     break;
                 }
-                ui.label(galley);
+                let (rect, _) = ui.allocate_exact_size(Vec2::new(indent + galley.size().x, galley.size().y), Sense::hover());
+                let mark = Rect::from_center_size(egui::pos2(rect.left() + 4.0 * s, rect.top() + row / 2.0), Vec2::splat(5.0 * s));
+                ui.painter().add(theme::plate(mark, 1.5 * s, theme::gold(210), egui::Stroke::NONE));
+                ui.painter().galley(rect.min + Vec2::new(indent, 0.0), galley, theme::TEXT);
             }
         }
     }

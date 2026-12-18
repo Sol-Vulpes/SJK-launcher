@@ -1,7 +1,36 @@
 //! Painting helpers the looks and the theme share: colours at a strength, gradients
 //! and round lights. All still: none asks for a frame.
 
-use eframe::egui::{Color32, Mesh, Painter, Pos2, Rect, Vec2};
+use eframe::egui::{Color32, Mesh, Painter, Pos2, Rect, Stroke, TextureHandle, Vec2};
+
+/// What stands on a game's page: the game's logo, the clan's mark at its side (every
+/// game of the JoF Launcher, and the clan's own client anywhere), and the colour of
+/// the game's own light, for a look that lights the logo.
+#[derive(Clone, Copy)]
+pub struct Stage<'a> {
+    pub emblem: Option<&'a TextureHandle>,
+    pub mark: Option<&'a TextureHandle>,
+    pub light: Option<Color32>,
+    /// How much of its box the logo takes: a round badge reads larger than a
+    /// starburst of the same width, so it gets less.
+    pub scale: f32,
+}
+
+/// A game's logo in `rect`, and the clan's mark at its lower right: a small disc of
+/// the ground with a hairline ring, the mark inside.
+pub fn stand(painter: &Painter, rect: Rect, stage: Stage, tint: Color32, ground: Color32, line: Color32) {
+    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+    if let Some(emblem) = stage.emblem {
+        painter.image(emblem.id(), Rect::from_center_size(rect.center(), rect.size() * stage.scale), uv, tint);
+    }
+    if let Some(mark) = stage.mark {
+        let size = rect.width() * 0.3;
+        let centre = rect.center() + Vec2::splat(rect.width() * (0.3 * stage.scale + 0.07));
+        radial(painter, centre, size * 0.85, &[(0.0, glow(ground, 0.7)), (0.6, glow(ground, 0.45)), (1.0, with_alpha(ground, 0))]);
+        painter.circle(centre, size / 2.0, glow(ground, 0.96), Stroke::new(1.5, line));
+        painter.image(mark.id(), Rect::from_center_size(centre, Vec2::splat(size * 0.66)), uv, Color32::WHITE);
+    }
+}
 
 pub fn with_alpha(colour: Color32, alpha: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(colour.r(), colour.g(), colour.b(), alpha)

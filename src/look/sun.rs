@@ -4,8 +4,8 @@
 //! text. Its game pages: a sun rising behind the emblem over a floor running to a gold
 //! horizon. Round corners.
 
-use crate::paint::{glow, left_fade, mix, radial, vertical_gradient, with_alpha};
-use eframe::egui::{Color32, Mesh, Painter, Pos2, Rect, Stroke, TextureHandle, Vec2};
+use crate::paint::{Stage, glow, left_fade, mix, radial, stand, vertical_gradient, with_alpha};
+use eframe::egui::{Color32, Mesh, Painter, Pos2, Rect, Stroke, Vec2};
 
 pub const SPACE: Color32 = Color32::from_rgb(0x14, 0x0B, 0x06);
 /// The Solar theme's glass: cards and panels.
@@ -94,15 +94,15 @@ fn sun(painter: &Painter, centre: Pos2, size: f32, horizon: Option<f32>) {
     }
 }
 
-/// The ground: sky warming towards the horizon, then (with `floor`) a grid of
-/// line-work running away from the viewer and SJK's emblem floating over it, a sun
+/// The ground: sky warming towards the horizon, then (on a game's page, with its
+/// `stage`) a grid of line-work running away from the viewer and the game's logo floating over it, a sun
 /// rising behind it, left of `beside` (the width a side panel takes at the right;
 /// smaller when that leaves little room). Other pages keep a quieter sky, the sun's
 /// glow low in its top right corner and the floor's last lines far below.
-pub fn backdrop(painter: &Painter, rect: Rect, floor: bool, emblem: Option<&TextureHandle>, beside: f32) {
+pub fn backdrop(painter: &Painter, rect: Rect, stage: Option<Stage>, beside: f32) {
     painter.rect_filled(rect, 0.0, SPACE);
     let scale = rect.height() / 800.0;
-    if !floor {
+    let Some(stage) = stage else {
         vertical_gradient(painter, Rect::from_min_max(rect.left_top(), Pos2::new(rect.right(), rect.top() + 260.0 * scale)), RAISED, SPACE);
         radial(
             painter,
@@ -111,7 +111,7 @@ pub fn backdrop(painter: &Painter, rect: Rect, floor: bool, emblem: Option<&Text
             &[(0.0, with_alpha(GOLD, 34)), (0.4, with_alpha(EMBER, 16)), (1.0, Color32::TRANSPARENT)],
         );
         return;
-    }
+    };
     let horizon = horizon(rect);
     vertical_gradient(painter, Rect::from_min_max(rect.left_top(), Pos2::new(rect.right(), horizon)), SPACE, SKY);
     // Where the emblem stands, and the sun behind it.
@@ -181,8 +181,7 @@ pub fn backdrop(painter: &Painter, rect: Rect, floor: bool, emblem: Option<&Text
     }
     painter.add(rise);
     left_fade(painter, words, SPACE, 0.8, 0.6);
-    if let Some(emblem) = emblem {
-        let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-        painter.image(emblem.id(), emblem_rect, uv, Color32::from_white_alpha(235));
-    }
+    // The sun is this look's light, whatever the game's own.
+    let _ = stage.light;
+    stand(painter, emblem_rect, stage, Color32::from_white_alpha(235), SPACE, with_alpha(HOLO, 150));
 }

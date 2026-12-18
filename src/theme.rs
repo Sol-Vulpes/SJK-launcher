@@ -18,6 +18,8 @@ pub use crate::look::{
 
 /// The scan's warnings: amber in both looks (the JoF one's gold is green).
 pub const WARN: Color32 = Color32::from_rgb(0xFF, 0xD9, 0x7A);
+/// Sun JK's own gold, in either look: its Beta tag, and its logo's light.
+pub const SUN: Color32 = Color32::from_rgb(0xFF, 0xC8, 0x3D);
 
 /// A card's corners, and a control's drawn by hand (the main button, a tab's band).
 pub const CARD: f32 = 8.0;
@@ -132,13 +134,57 @@ pub fn install(ctx: &egui::Context) {
     });
 }
 
-/// The launcher's emblem, decoded once.
-pub fn emblem(ctx: &egui::Context) -> Option<TextureHandle> {
-    let image = image::load_from_memory_with_format(crate::brand::EMBLEM, image::ImageFormat::Png).ok()?;
-    let rgba = image.to_rgba8();
-    let size = [rgba.width() as usize, rgba.height() as usize];
-    let pixels = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
-    Some(ctx.load_texture("sjk-emblem", pixels, egui::TextureOptions::LINEAR))
+/// The games' logos and the JoF clan's mark, decoded once: Sun JK's starburst,
+/// EternalJK's JK (JoF EternalJK's own icon, enlarged), the clan's green J o F.
+pub struct Emblems {
+    sjk: Option<TextureHandle>,
+    ejk: Option<TextureHandle>,
+    jof: Option<TextureHandle>,
+}
+
+impl Emblems {
+    pub fn load(ctx: &egui::Context) -> Self {
+        let load = |name: &str, bytes: &[u8]| {
+            let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Png).ok()?;
+            let rgba = image.to_rgba8();
+            let size = [rgba.width() as usize, rgba.height() as usize];
+            let pixels = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+            Some(ctx.load_texture(name, pixels, egui::TextureOptions::LINEAR))
+        };
+        Self {
+            sjk: load("sjk-emblem", include_bytes!("../assets/sjk-logo-512.png")),
+            ejk: load("ejk-emblem", include_bytes!("../assets/ejk-logo-512.png")),
+            jof: load("jof-emblem", include_bytes!("../assets/jof/jof-emblem-512.png")),
+        }
+    }
+
+    /// What stands on `game`'s page: its logo, the clan's mark beside it in the JoF
+    /// Launcher and beside the clan's own client anywhere, Sun JK in its own gold.
+    pub fn stage(&self, game: crate::games::Game) -> crate::paint::Stage<'_> {
+        use crate::games::Game;
+        crate::paint::Stage {
+            emblem: match game {
+                Game::Sjk => self.sjk.as_ref(),
+                Game::Jof => self.ejk.as_ref(),
+            },
+            mark: if crate::brand::CLAN || game == Game::Jof { self.jof.as_ref() } else { None },
+            light: (game == Game::Sjk).then_some(SUN),
+            scale: match game {
+                Game::Sjk => 1.0,
+                Game::Jof => 0.8,
+            },
+        }
+    }
+}
+
+/// A word in a small outlined plate of its colour (a game still in beta).
+pub fn tag(ui: &mut egui::Ui, text: &str, colour: Color32, size: f32) -> Response {
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), FontId::new(size, strong_family()), colour);
+    let pad = Vec2::new(size * 0.6, size * 0.22);
+    let (rect, response) = ui.allocate_exact_size(galley.size() + pad * 2.0, Sense::hover());
+    ui.painter().add(plate(rect, f32::from(CONTROL_RADIUS.min(4)), with_alpha(colour, 30), Stroke::new(1.0, with_alpha(colour, 170))));
+    ui.painter().galley(rect.min + pad, galley, colour);
+    response
 }
 
 /// A plate in the look's cut: a rounded rectangle in the sun look, two corners cut on

@@ -11,8 +11,8 @@ pub enum Game {
     Jof,
 }
 
-/// In the launcher's order: its own game first (SJK, or JoF EternalJK for the JoF Launcher).
-pub const GAMES: [Game; 2] = crate::brand::GAMES;
+/// In the launchers' order: Sun JK first, in both.
+pub const GAMES: [Game; 2] = [Game::Sjk, Game::Jof];
 
 impl Game {
     pub fn name(self) -> &'static str {
@@ -26,6 +26,28 @@ impl Game {
         match self {
             Self::Sjk => "SJK, the Rust Jedi Academy client",
             Self::Jof => "Jedi of Freedom's EternalJK client",
+        }
+    }
+
+    /// The short name its community goes by.
+    pub fn short(self) -> &'static str {
+        match self {
+            Self::Sjk => "SJK",
+            Self::Jof => "JoF",
+        }
+    }
+
+    /// Still in beta: its page says so, and where to report what goes wrong.
+    pub fn beta(self) -> bool {
+        self == Self::Sjk
+    }
+
+    /// The game's Discord, where its players report bugs and bring ideas (SJK's
+    /// permanent invite, the one the game's own notice gives).
+    pub fn discord(self) -> Option<&'static str> {
+        match self {
+            Self::Sjk => Some("https://discord.gg/dGBdMygvJw"),
+            Self::Jof => None,
         }
     }
 

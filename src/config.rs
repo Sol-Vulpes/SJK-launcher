@@ -70,9 +70,9 @@ pub enum StartPage {
 }
 
 impl Default for StartPage {
-    /// The brand's own game first.
+    /// The first game's page.
     fn default() -> Self {
-        Self::game(crate::brand::GAMES[0])
+        Self::game(crate::games::GAMES[0])
     }
 }
 
@@ -84,9 +84,9 @@ impl StartPage {
         }
     }
 
-    /// The choices in Settings, the brand's game first.
+    /// The choices in Settings, the games in the header's order.
     pub fn choices() -> [Self; 4] {
-        let [first, second] = crate::brand::GAMES;
+        let [first, second] = crate::games::GAMES;
         [Self::game(first), Self::game(second), Self::Servers, Self::Last]
     }
 

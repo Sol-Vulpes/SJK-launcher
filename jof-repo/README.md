@@ -1,13 +1,15 @@
 # JoF Launcher
 
 The Jedi of Freedom clan's launcher for Jedi Academy. It installs, updates and starts
-[JoF EternalJK](https://github.com/JediofFreedom/JoF_EJK) and
-[Sun JK](https://github.com/Sol-Vulpes/SJK), and downloads JoF's maps, skins and packs.
+[Sun JK](https://github.com/Sol-Vulpes/SJK) and
+[JoF EternalJK](https://github.com/JediofFreedom/JoF_EJK), and downloads JoF's maps,
+skins and packs.
 
 - **Games:** each game's page shows the version you play and the newest release on
   GitHub. Install, update or switch to any listed release, then press the green
   button. Archives are checked against GitHub's SHA-256 before they are extracted
-  into `GameData`.
+  into `GameData`. Sun JK is in beta: its page says so and has **Join the SJK
+  Discord**, where bugs and ideas go.
 - **JoF content:** JoF's maps, skins, hilts and packs from JoF Cloud (then jofhub.eu).
   Pick the groups you want; files go in `GameData/SJK/jof`, the folder Sun JK's own JoF
   content card uses. Files already in `GameData/base` are recognised and not fetched
@@ -36,9 +38,10 @@ Settings live in the platform config folder (`%APPDATA%\SJK\JoF Launcher` on Win
 ## The look
 
 The clan board's graphite ground and cool grey text, the logo's green for what is
-chosen and the one main action. On a game's page the J o F stands in its own green
-light, shafts of it crossing the window on the logo's diagonal. Corners are cut on that
-same diagonal instead of rounded. All of it is one file, `src/look.rs`.
+chosen and the one main action. On a game's page the game's logo stands in a light of
+its own with the clan's J o F at its side, green shafts crossing the window on the
+J o F's diagonal. Corners are cut on that same diagonal instead of rounded. All of it
+is one file, `src/look.rs`.
 
 ## Where the code comes from
 
